@@ -345,7 +345,11 @@ function routeSetup(req, res, pathname) {
     return true;
   }
   if (pathname === "/setup") {
-    frame.portalOpened();
+    // Der Pi selbst zählt nicht: dnsmasq löst im Hotspot auch für ihn jeden Namen auf 10.42.0.1 auf, Chromium folgt
+    // der Umleitung oben und landete hier, und der Rahmen sprang vor jedem Handy zu Schritt 2 (ohne Hotspot-Passwort).
+    const from = req.socket.remoteAddress ?? "";
+    console.log(`Portal aufgerufen von ${from} (${req.headers["user-agent"] ?? "?"})`);
+    if (!/(^|:)10\.42\.0\.1$/.test(from)) frame.portalOpened();
     sendStatic(res, PORTAL_DIR, "index.html");
     return true;
   }
