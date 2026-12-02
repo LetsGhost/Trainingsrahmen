@@ -1,5 +1,5 @@
 // Einrichtungs-Screens (Einrichtung.dc.html, 3A–3C): ein Schritt, eine Anweisung, daneben der QR-Code.
-// Der QR-Code enthält alles Nötige (WLAN-Passwort bzw. Portal-Adresse), damit auf dem Screen nur eine Zeile steht.
+// Der QR-Code enthält alles Nötige (WLAN-Passwort bzw. Portal-Adresse); daneben steht es zum Abtippen auch als Text.
 import { esc, icon } from "./util.js";
 
 const STEPS = ["Hotspot", "WLAN", "Admin"];
@@ -24,7 +24,7 @@ function renderScreen({ step, title, value, note, side = "" }) {
         <div class="su-text">
           <div class="su-kicker">SCHRITT ${step + 1} VON 3</div>
           <div class="su-title">${esc(title)}</div>
-          ${value ? `<div class="su-value">${esc(value)}</div>` : ""}
+          ${[].concat(value ?? []).filter(Boolean).map(v => `<div class="su-value">${esc(v)}</div>`).join("")}
           ${note ? `<div class="su-note">${esc(note)}</div>` : ""}
         </div>
         ${side}
@@ -66,7 +66,8 @@ export function renderSetup(f, done) {
   return renderScreen({
     step: 0,
     title: "Verbinde dein Handy mit dem WLAN",
-    value: f.hotspot?.ssid,
+    // Passwort auch als Text: Der WLAN-QR-Code klappt nicht mit jedem Handy.
+    value: f.hotspot ? [f.hotspot.ssid, `Passwort: ${f.hotspot.password}`] : null,
     note: f.error ? `Letzter Versuch: ${f.error.message}` : null,
     // Passwort in der URL: Sonst zeigt Chromium nach einem neuen Hotspot (gleiche SSID) das alte Bild weiter.
     side: f.hotspot ? qrImage(`/api/setup/qr/wifi.svg?ssid=${encodeURIComponent(f.hotspot.ssid)}&p=${encodeURIComponent(f.hotspot.password)}`) : ""
