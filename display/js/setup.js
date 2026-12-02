@@ -59,7 +59,10 @@ export function renderSetup(f, done) {
       step: 1,
       title: "Trage im Portal dein WLAN ein",
       value: f.portalUrl ? f.portalUrl.replace(/^https?:\/\//, "") : null,
-      note: "Hat sich das Portal nicht geöffnet? QR-Code scannen.",
+      // Zugangsdaten auch hier: Schließt jemand das Portal, verlässt das iPhone den Hotspot, und der QR-Code daneben
+      // (nur die Portal-Adresse) hilft ohne Passwort nicht mehr weiter.
+      note: ["Hat sich das Portal nicht geöffnet? QR-Code scannen.",
+        f.hotspot && `Handy nicht mehr im WLAN ${f.hotspot.ssid}? Passwort: ${f.hotspot.password}`].filter(Boolean).join(" "),
       side: qrImage("/api/setup/qr/portal.svg")
     });
   }
