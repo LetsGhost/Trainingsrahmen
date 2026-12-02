@@ -149,7 +149,12 @@ function createFrame({ system, config, saveConfig, hasImages }) {
 
   async function connect(wifi) {
     await system.connectWifi(wifi);
-    if (!(await system.checkInternet())) throw new FrameError(NO_INTERNET.code, NO_INTERNET.message);
+    // Direkt nach dem Verbinden fehlen oft noch DNS oder Route; ein Fehlschlag allein heißt nicht „kein Internet“.
+    for (let i = 0; i < 3; i++) {
+      if (await system.checkInternet()) return;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    throw new FrameError(NO_INTERNET.code, NO_INTERNET.message);
   }
 
   async function openHotspot(error = null) {

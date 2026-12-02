@@ -130,6 +130,7 @@ module.exports = function createPiAdapter({ port, sensor: sensorSettings }) {
   let saved = null;
   // Liste von vor dem Hotspot: Im AP-Modus sieht der 3B+ (ein Funkmodul) keine anderen Netze.
   let networks = [];
+  let hotspotPassword = null;
 
   async function scan(rescan) {
     const out = await nmcli("-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "ifname", IFACE, "--rescan", rescan ? "yes" : "no");
@@ -242,7 +243,10 @@ module.exports = function createPiAdapter({ port, sensor: sensorSettings }) {
       try {
         networks = await scan(true);
       } catch {}
-      const hotspot = { ssid: hotspotSsid(), password: newPassword() };
+      // Gleiches Passwort bei jedem Neustart des Hotspots: Das Handy hat „Rahmen-XXXX“ mit dem alten gespeichert
+      // und verbindet sich nach einem Fehlversuch sonst nicht wieder, auch nicht über den neuen QR-Code.
+      hotspotPassword ??= newPassword();
+      const hotspot = { ssid: hotspotSsid(), password: hotspotPassword };
       // SSID und Passwort enthalten nur Buchstaben, Ziffern und „-“, brauchen also kein Escaping.
       const conf = [
         `interface=${IFACE}`, "driver=nl80211", `ssid=${hotspot.ssid}`, "hw_mode=g", "channel=6",
@@ -299,11 +303,18 @@ module.exports = function createPiAdapter({ port, sensor: sensorSettings }) {
         }
         saved = null;
       }
+      const up = () => nmcli("--wait", String(CONNECT_TIMEOUT_S), "connection", "up", WIFI_CON);
+      const isAuth = err => /secrets were required|802-1x|authentication|psk/i.test(err.stderr);
       try {
-        await nmcli("--wait", String(CONNECT_TIMEOUT_S), "connection", "up", WIFI_CON);
+        await up().catch(async err => {
+          if (isAuth(err)) throw err;
+          // Direkt nach dem Hotspot hat NetworkManager oft noch keine Netze gesehen: einmal scannen, dann nochmal.
+          await quiet(scan(true));
+          await up();
+        });
       } catch (err) {
         await refresh();
-        if (/secrets were required|802-1x|authentication|psk/i.test(err.stderr)) throw new FrameError("WIFI_AUTH", "WLAN-Passwort falsch");
+        if (isAuth(err)) throw new FrameError("WIFI_AUTH", "WLAN-Passwort falsch");
         if (/no network with ssid|not found/i.test(err.stderr)) throw new FrameError("WIFI_NOT_FOUND", `WLAN „${ssid}“ nicht gefunden`);
         throw new FrameError("WIFI_FAILED", "WLAN-Verbindung fehlgeschlagen");
       }

@@ -56,6 +56,33 @@ test("Einrichtung nur mit WLAN; WLAN ändern behält die Zugänge", async t => {
   assert.equal(config.server, null);
 });
 
+test("Einrichtung: Internet erst kurz nach dem Verbinden erreichbar → trotzdem fertig", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  let checks = 0;
+  const system = {
+    events: new EventEmitter(),
+    startHotspot: async () => ({ ssid: "Rahmen-TEST", password: "pw" }),
+    stopHotspot: async () => {},
+    connectWifi: async () => {},
+    checkInternet: async () => ++checks > 1,
+    readCpuTemp: async () => null,
+    portalUrl: () => null,
+    adminUrl: () => null,
+    status: () => ({})
+  };
+  const config = { wifi: null, server: null, admin: { salt: "s", hash: "h" }, slideshowAfterMin: 1, offAfterMin: 2 };
+  const frame = createFrame({ system, config, saveConfig: () => {}, hasImages: () => false });
+  await frame.boot();
+  const done = frame.submit({ wifi: { ssid: "Heim", password: "pw" } });
+  for (let i = 0; i < 5; i++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(2000);
+  }
+  await done;
+  assert.deepEqual(config.wifi, { ssid: "Heim", password: "pw" });
+  assert.equal(frame.snapshot().error, null);
+});
+
 test("Radar: Fristen ruhen, solange jemand da ist", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const system = {
