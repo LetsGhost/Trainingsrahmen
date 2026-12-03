@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { FrameError } = require("./errors");
-const { writeAtomic } = require("./config");
+const { writeAtomic, DEFAULTS } = require("./config");
 const { SETUP, validateAthletept } = require("./state");
 const { validateSensor } = require("./system/ld2410");
 
@@ -126,20 +126,23 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       garmin: { active: Boolean(config.garmin), apiKey: maskKey(config.garmin?.apiKey) },
       location: config.location,
       display: config.display,
-      deadlines: { slideshowAfterMin: config.slideshowAfterMin, offAfterMin: config.offAfterMin }
+      deadlines: { slideshowAfterMin: config.slideshowAfterMin, offAfterMin: config.offAfterMin },
+      radarOff: config.night.from === 0 && config.night.to === 24
     };
   }
 
   // Jede Gruppe ist optional; geprüft wird alles, bevor etwas gespeichert wird.
   async function updateSettings(input) {
     const next = {};
+    let garminChanged = false;
+    // Leere URL entfernt Sport-Analytics wie bei AthletePT.
     if (input.server) {
       const url = String(input.server.url ?? "").trim();
       const apiKey = String(input.server.apiKey ?? "").trim() || config.server?.apiKey;
-      if (!/^https?:\/\/\S+$/i.test(url)) throw new FrameError("INVALID", "Server-URL muss mit http:// oder https:// beginnen");
-      if (!apiKey) throw new FrameError("INVALID", "API-Key fehlt");
-      await backend.check({ url, apiKey });
-      next.server = { url, apiKey };
+      if (url && !/^https?:\/\/\S+$/i.test(url)) throw new FrameError("INVALID", "Server-URL muss mit http:// oder https:// beginnen");
+      if (url && !apiKey) throw new FrameError("INVALID", "API-Key fehlt");
+      if (url) await backend.check({ url, apiKey });
+      next.server = url ? { url, apiKey } : null;
     }
     // Leere URL entfernt AthletePT; ein leerer Key behält den bisherigen.
     if (input.athletept) {
@@ -152,8 +155,10 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       const apiKey = input.garmin ? String(input.garmin.apiKey ?? "").trim() || config.garmin?.apiKey : null;
       if (input.garmin && !apiKey) throw new FrameError("INVALID", "Garmin-Key fehlt");
       next.garmin = apiKey ? { apiKey } : null;
+      // Neuer Key heißt womöglich anderes Konto: dessen HRV-Verlauf darf nicht mit dem alten gemischt werden.
+      garminChanged = apiKey !== config.garmin?.apiKey;
       // Mit dem HRV-Verlauf aus dem Cache, damit die Prüfung nicht alle Vortage neu abfragt.
-      if (next.garmin) await backend.fetchGarmin(next.garmin, sync.plan()?.recovery?.hrvHistory);
+      if (next.garmin) await backend.fetchGarmin(next.garmin, garminChanged ? undefined : sync.plan()?.recovery?.hrvHistory);
     }
     if (input.location) {
       const { name, lat, lon } = input.location;
@@ -185,7 +190,9 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
     if (input.night) {
       const { from, to } = { ...config.night, ...input.night };
       const hour = h => Number.isInteger(h) && h >= 0 && h <= 23;
-      if (!(from === null || hour(from)) || !hour(to) || from === to) throw new FrameError("INVALID", "Nachtruhe ungültig");
+      // 0–24 Uhr: Radar ganz ignorieren (sieht er ständig jemanden), nur Berührung weckt.
+      const allDay = from === 0 && to === 24;
+      if (!allDay && (!(from === null || hour(from)) || !hour(to) || from === to)) throw new FrameError("INVALID", "Nachtruhe ungültig");
       next.night = { from, to };
     }
     // Erst in den Sensor schreiben; antwortet er nicht, bleibt alles beim Alten.
@@ -194,7 +201,7 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       await system.configureSensor(next.sensor);
     }
 
-    if (next.server) config.server = next.server;
+    if ("server" in next) config.server = next.server;
     if ("athletept" in next) config.athletept = next.athletept;
     if ("garmin" in next) config.garmin = next.garmin;
     if (next.location) config.location = next.location;
@@ -206,7 +213,8 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
     if (next.sensor) config.sensor = next.sensor;
     if (next.night) frame.setNight(next.night);
     saveConfig(config);
-    if (next.server || "athletept" in next) sync.syncPlan();
+    if (garminChanged) sync.forget("garmin");
+    if ("server" in next || "athletept" in next) sync.syncPlan();
     // Beim Entfernen den Plan neu holen, damit das Display ohne die Garmin-Werte neu zeichnet.
     if ("garmin" in next) next.garmin ? sync.syncGarmin() : sync.syncPlan();
     if (next.location) sync.syncWeather();
@@ -229,6 +237,7 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       ip: f.system.ip,
       uptimeSec: Math.round(os.uptime()),
       cpuTemp: f.cpuTemp,
+      throttled: system.throttled(),
       diskUsedPercent: disk,
       sync: sync.status(),
       slides: slides.count(),
@@ -247,7 +256,12 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       throw new FrameError("GEOCODE_UNREACHABLE", "Ortssuche nicht erreichbar");
     }
     if (!res.ok) throw new FrameError("GEOCODE_ERROR", `Ortssuche antwortet mit ${res.status}`);
-    const data = await res.json();
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      throw new FrameError("GEOCODE_ERROR", "Ortssuche liefert keine Daten – später erneut versuchen");
+    }
     return (data.results ?? []).map(r => ({
       name: r.name,
       detail: [r.admin1, r.country].filter(Boolean).join(", "),
@@ -265,7 +279,7 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
     } catch (err) {
       const status = err.code === "LOCKED" ? 429 : err.code === "FORBIDDEN" ? 403 : err.code === "NOT_FOUND" ? 404 : 400;
       if (!(err instanceof FrameError)) console.error(err);
-      http.sendJson(res, status, { error: err instanceof FrameError ? err.message : "Interner Fehler" });
+      http.sendJson(res, status, { error: err instanceof FrameError ? err.message : "Interner Fehler – bitte erneut versuchen; bleibt er, unter System die Logs herunterladen" });
     }
   }
 
@@ -339,8 +353,10 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
 
     if (action === "settings" && method === "GET") http.sendJson(res, 200, settings());
     else if (action === "settings" && method === "POST") respond(res, async () => {
-      // Sensor und Nachtruhe stellt nur der Rahmen selbst ein (FRAME_ACTIONS in server.js).
-      const { sensor, night, ...rest } = await http.readJson(req);
+      // Sensor und Nachtruhe stellt nur der Rahmen selbst ein (FRAME_ACTIONS in server.js). Ausnahme „Radar ignorieren“,
+      // damit ein Rahmen, der ständig jemanden sieht, auch aus der Ferne zur Ruhe kommt; aus heißt zurück auf 22–7 Uhr.
+      const { sensor, night, radarOff, ...rest } = await http.readJson(req);
+      if (typeof radarOff === "boolean") rest.night = radarOff ? { from: 0, to: 24 } : { ...DEFAULTS.night };
       return updateSettings(rest);
     });
     else if (action === "status" && method === "GET") http.sendJson(res, 200, status());
@@ -368,6 +384,19 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       respond(res, () => updater.check());
     } else if (action === "update/install" && method === "POST") {
       respond(res, () => { updater.install(); return updater.status(); });
+    } else if (action === "logs" && method === "GET") {
+      system.logs().then(log => {
+        const now = new Date().toISOString();
+        res.writeHead(200, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Disposition": `attachment; filename="rahmen-logs-${now.slice(0, 10)}.txt"`,
+          "Cache-Control": "no-store"
+        });
+        // Status vorneweg, damit sich Fehlermeldungen ohne Rückfragen einordnen lassen.
+        res.end(`# Trainingsrahmen-Logs, ${now}\n# Status: ${JSON.stringify(status())}\n\n${log}`);
+      });
+    } else if (action === "wake" && method === "POST") {
+      respond(res, () => frame.activity());
     } else if ((action === "reboot" || action === "poweroff") && method === "POST") {
       respond(res, () => system.power(action));
     } else if (action === "wifi-reset" && method === "POST") {

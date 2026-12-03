@@ -46,6 +46,10 @@ test("Admin: Einmal-Code, Sperre nach 5 Fehlversuchen, Sitzung, Teil-Einstellung
 
   assert.equal((await fetch(url("/api/admin/settings"))).status, 401);
   assert.equal((await fetch(url("/api/admin/settings"), { headers: { Cookie: cookie } })).status, 200);
+  assert.equal((await fetch(url("/api/admin/logs"))).status, 401);
+  const logs = await fetch(url("/api/admin/logs"), { headers: { Cookie: cookie } });
+  assert.match(logs.headers.get("content-disposition"), /^attachment; filename="rahmen-logs-/);
+  assert.match(await logs.text(), /^# Trainingsrahmen-Logs[\s\S]*# Status: \{[\s\S]*Mock-Adapter/);
 
   // Nur das geänderte Feld: Helligkeit und Sensor bleiben, wie sie waren.
   const saved = await post("/api/admin/settings", { display: { theme: "dark" } }, cookie);
@@ -64,6 +68,17 @@ test("Admin: Einmal-Code, Sperre nach 5 Fehlversuchen, Sitzung, Teil-Einstellung
   assert.equal((await post("/api/frame/settings", { night: { from: 5, to: 5 } })).status, 400);
   assert.equal((await post("/api/frame/settings", { night: { from: 1, to: 5 } })).status, 200);
   assert.deepEqual(stored().night, { from: 1, to: 5 });
+  // Radar ignorieren: nur 0–24 als ganzer Tag; aus dem Admin nur als Schalter, aus heißt 22–7.
+  assert.equal((await post("/api/frame/settings", { night: { from: 5, to: 24 } })).status, 400);
+  assert.equal((await post("/api/frame/settings", { night: { from: 0, to: 24 } })).status, 200);
+  assert.equal((await post("/api/admin/settings", { radarOff: false }, cookie)).status, 200);
+  assert.deepEqual(stored().night, { from: 22, to: 7 });
+  const radarOff = await post("/api/admin/settings", { radarOff: true }, cookie);
+  assert.equal((await radarOff.json()).radarOff, true);
+  assert.deepEqual(stored().night, { from: 0, to: 24 });
+  assert.equal((await post("/api/admin/wake", {}, cookie)).status, 200);
+  const status = await (await fetch(url("/api/admin/status"), { headers: { Cookie: cookie } })).json();
+  assert.equal(status.throttled, null, "Mock kennt keine Unterspannung");
 
   // Auto-Dunkel-Zeiten: gleiche Stunde abgelehnt, gültige werden gespeichert.
   assert.equal((await post("/api/frame/settings", { display: { darkFrom: 6, darkTo: 6 } })).status, 400);
@@ -75,6 +90,14 @@ test("Admin: Einmal-Code, Sperre nach 5 Fehlversuchen, Sitzung, Teil-Einstellung
   assert.equal((await post("/api/frame/settings", { display: { tone: "rosa" } })).status, 400);
   assert.equal((await post("/api/frame/settings", { display: { tone: "pale" } })).status, 200);
   assert.equal(stored().display.tone, "pale");
+
+  // Sport-Analytics: leere URL entfernt die Quelle.
+  assert.equal((await post("/api/admin/settings", { server: { url: "https://s.example", apiKey: "k" } }, cookie)).status, 200);
+  assert.equal(stored().server.url, "https://s.example");
+  const removed = await post("/api/admin/settings", { server: { url: "", apiKey: "" } }, cookie);
+  assert.equal(removed.status, 200);
+  assert.equal(stored().server, null);
+  assert.equal((await removed.json()).server.url, "");
 
   // Richtiges Passwort setzt den Zähler zurück; danach sperren 5 falsche auch das richtige.
   assert.equal((await post("/api/admin/login", { password: "geheim123" })).status, 200);

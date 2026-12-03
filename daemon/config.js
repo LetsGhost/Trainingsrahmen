@@ -32,31 +32,58 @@ const DEFAULTS = {
   update: { remote: "origin", branch: "production" }
 };
 
+function parse(file) {
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  return {
+    ...DEFAULTS,
+    ...saved,
+    display: { ...DEFAULTS.display, ...saved.display },
+    sensor: { ...DEFAULTS.sensor, ...saved.sensor },
+    night: { ...DEFAULTS.night, ...saved.night },
+    // Update-Quelle ist fest, alte gespeicherte Werte (z. B. master) zählen nicht.
+    update: { ...DEFAULTS.update }
+  };
+}
+
+const defaults = () => ({ ...DEFAULTS, display: { ...DEFAULTS.display }, sensor: { ...DEFAULTS.sensor }, night: { ...DEFAULTS.night }, update: { ...DEFAULTS.update } });
+
+// Kaputte config.json (SD-Karte, Stromausfall) → letzte Sicherung statt still zurück auf Werkseinstellung.
+// Fehlt die Datei ganz (Werkseinstellung, Demo frisch), gilt das nicht: sonst käme ein gelöschtes WLAN zurück.
 function load() {
   try {
-    const saved = JSON.parse(fs.readFileSync(FILE, "utf8"));
-    return {
-      ...DEFAULTS,
-      ...saved,
-      display: { ...DEFAULTS.display, ...saved.display },
-      sensor: { ...DEFAULTS.sensor, ...saved.sensor },
-      night: { ...DEFAULTS.night, ...saved.night },
-      // Update-Quelle ist fest, alte gespeicherte Werte (z. B. master) zählen nicht.
-      update: { ...DEFAULTS.update }
-    };
-  } catch {
-    return { ...DEFAULTS, display: { ...DEFAULTS.display }, sensor: { ...DEFAULTS.sensor }, night: { ...DEFAULTS.night }, update: { ...DEFAULTS.update } };
+    return parse(FILE);
+  } catch (err) {
+    if (err.code === "ENOENT") return defaults();
+    try {
+      const config = parse(FILE + ".bak");
+      console.error(`config.json unlesbar (${err.message}), nehme config.json.bak`);
+      return config;
+    } catch {
+      console.error(`config.json unlesbar (${err.message}), keine Sicherung – Werkseinstellung`);
+      return defaults();
+    }
   }
 }
 
 // Für alle Dateien des Daemons (Konfiguration, Cache, Sitzungen, Update-Status).
 function writeAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file + ".tmp", text);
+  // fsync vor rename: sonst kann nach Stromausfall eine leere Datei unter dem neuen Namen liegen.
+  const fd = fs.openSync(file + ".tmp", "w");
+  try {
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
   fs.renameSync(file + ".tmp", file);
 }
 
-const save = config => writeAtomic(FILE, JSON.stringify(config, null, 2));
+function save(config) {
+  const text = JSON.stringify(config, null, 2);
+  writeAtomic(FILE, text);
+  writeAtomic(FILE + ".bak", text);
+}
 
 const exists = () => fs.existsSync(FILE);
 

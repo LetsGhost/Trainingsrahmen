@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installiert die systemd-Units (Daemon, Kiosk, Update, Touch-Fix, Hotspot), die polkit-Regel und die
-# Backlight-Regel und startet Daemon und Kiosk neu. Kann gefahrlos mehrfach laufen; nach jeder Änderung an
-# scripts/systemd/ oder scripts/system/ ausführen (deploy.sh macht das selbst).
+# Installiert die systemd-Units (Daemon, Kiosk, Update, Touch-Fix, Hotspot, Werkseinstellung, Rettung), die polkit-
+# und Backlight-Regel sowie Watchdog und Journal-Grenze und startet Daemon und Kiosk neu. Kann gefahrlos mehrfach
+# laufen; nach jeder Änderung an scripts/systemd/ oder scripts/system/ ausführen (deploy.sh und self-update.sh machen das selbst).
 #   ./scripts/install-services.sh             installieren und neu starten
 #   ./scripts/install-services.sh --no-start  nur installieren und aktivieren (setup-pi.sh, danach reboot)
 # User und Pfad kommen von dem, der das Skript startet: User = du, Pfad = dieses Repo.
@@ -30,7 +30,7 @@ render() {
 
 chmod +x "$DIR"/scripts/*.sh
 
-for unit in trainingsrahmen.service trainingsrahmen-kiosk.service trainingsrahmen-update.service trainingsrahmen-touch.service trainingsrahmen-hotspot.service trainingsrahmen-reset.service; do
+for unit in trainingsrahmen.service trainingsrahmen-kiosk.service trainingsrahmen-update.service trainingsrahmen-touch.service trainingsrahmen-hotspot.service trainingsrahmen-reset.service trainingsrahmen-rescue.service; do
   render "$DIR/scripts/systemd/$unit" "/etc/systemd/system/$unit" 0644
 done
 sudo mkdir -p /etc/polkit-1/rules.d
@@ -40,9 +40,12 @@ sudo rm -f /etc/NetworkManager/dnsmasq-shared.d/trainingsrahmen.conf
 sudo install -m 0644 "$DIR/scripts/system/99-trainingsrahmen-backlight.rules" /etc/udev/rules.d/99-trainingsrahmen-backlight.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=backlight --action=add || true
+sudo install -D -m 0644 "$DIR/scripts/system/watchdog.conf" /etc/systemd/system.conf.d/trainingsrahmen.conf
+sudo install -D -m 0644 "$DIR/scripts/system/journald.conf" /etc/systemd/journald.conf.d/trainingsrahmen.conf
+sudo systemctl restart systemd-journald
 
 sudo systemctl daemon-reload
-# Autostart beim Booten (macht nichts, wenn schon aktiviert). Die Update-Unit startet nur per Knopf.
+# Autostart beim Booten (macht nichts, wenn schon aktiviert). Die Update-Unit startet nur per Knopf, die Rettung nur bei Fehlern.
 sudo systemctl enable trainingsrahmen.service trainingsrahmen-kiosk.service trainingsrahmen-touch.service
 
 if [ "$START" -eq 0 ]; then

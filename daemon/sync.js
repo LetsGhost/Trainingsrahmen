@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const { writeAtomic } = require("./config");
 const { mergePlans } = require("./athletept");
-const { today, withRecovery, withActivities } = require("./garmin");
+const { today, monday, withRecovery, withActivities } = require("./garmin");
 
 const PLAN_INTERVAL_MS = 10 * 60 * 1000;
 const WEATHER_INTERVAL_MS = 30 * 60 * 1000;
@@ -33,7 +33,10 @@ function createSync({ backend, weather, config, dataDir, isOnline }) {
   const entries = { plan: cache.read("plan"), athletept: cache.read("athletept"), garmin: cache.read("garmin"), weather: cache.read("weather") };
   const errors = { plan: null, athletept: null, garmin: null, weather: null };
   const running = { plan: false, athletept: false, garmin: false, weather: false };
-  // Eine entfernte Zusatzquelle zählt nicht mehr, auch wenn ihr Cache noch liegt.
+  // Während eines Abrufs angefordert (z. B. neuer Key gespeichert): danach noch einmal abrufen.
+  const again = { plan: false, athletept: false, garmin: false, weather: false };
+  // Eine entfernte Quelle zählt nicht mehr, auch wenn ihr Cache noch liegt.
+  const sports = () => (config.server ? entries.plan : null);
   const athletept = () => (config.athletept ? entries.athletept : null);
   const garmin = () => (config.garmin ? entries.garmin : null);
 
@@ -41,7 +44,10 @@ function createSync({ backend, weather, config, dataDir, isOnline }) {
 
   // Gemeinsamer Ablauf für Plan und Wetter: abrufen, cachen, Fehler merken, Änderung melden.
   async function run(name, load) {
-    if (running[name]) return;
+    if (running[name]) {
+      again[name] = true;
+      return;
+    }
     running[name] = true;
     emitter.emit("change");
     try {
@@ -55,6 +61,10 @@ function createSync({ backend, weather, config, dataDir, isOnline }) {
     } finally {
       running[name] = false;
       emitter.emit("change");
+    }
+    if (again[name]) {
+      again[name] = false;
+      await run(name, load);
     }
   }
 
@@ -70,26 +80,41 @@ function createSync({ backend, weather, config, dataDir, isOnline }) {
   setInterval(() => { if (isOnline()) syncGarmin(); }, GARMIN_INTERVAL_MS);
   setInterval(() => { if (isOnline()) syncWeather(); }, WEATHER_INTERVAL_MS);
 
+  // Nach Key-Wechsel oder Entfernen: alter Stand gehört zu einem anderen Konto und darf nicht mehr erscheinen.
+  function forget(name) {
+    entries[name] = null;
+    errors[name] = null;
+    cache.write(name, null);
+    emitter.emit("change");
+  }
+
   return {
     syncAll,
+    forget,
     syncPlan,
     syncGarmin,
     syncWeather,
     plan: () => {
-      const merged = mergePlans(entries.plan?.data ?? null, athletept()?.data ?? null);
+      // Ein Wochenplan von letzter Woche ist offline nach dem Wochenwechsel falsch, nicht nur alt.
+      const thisWeek = e => (e && monday(new Date(e.fetchedAt)) === monday() ? e.data : null);
+      const merged = mergePlans(thisWeek(sports()), thisWeek(athletept()));
       // Garmin-Erholung gilt nur am Tag des Abrufs, sonst stünden nach einer Nacht offline Schlaf und HRV von gestern da.
-      // shortcut: das Display holt den Plan erst bei der nächsten Änderung neu, offline bleibt der alte Wert bis dahin stehen.
+      // Das Display lädt beim Datumswechsel neu.
       const g = garmin();
       const recovery = g && today(new Date(g.fetchedAt)) === today() ? g.data?.recovery : null;
       return withActivities(withRecovery(merged, recovery), g?.data?.activities);
     },
-    weather: () => entries.weather?.data ?? null,
+    // Wetter von gestern zeigt „heute“ falsch an; dann lieber keins.
+    weather: () => {
+      const w = entries.weather;
+      return w && today(new Date(w.fetchedAt)) === today() ? w.data : null;
+    },
     // Für Display und Dev-Leiste: Zeitpunkte des letzten Stands und letzte Fehler.
     status: () => ({
       // Neuester Stand aller Quellen, damit das Display bei jeder Änderung neu zeichnet.
-      planAt: Math.max(entries.plan?.fetchedAt ?? 0, athletept()?.fetchedAt ?? 0, garmin()?.fetchedAt ?? 0) || null,
+      planAt: Math.max(sports()?.fetchedAt ?? 0, athletept()?.fetchedAt ?? 0, garmin()?.fetchedAt ?? 0) || null,
       weatherAt: entries.weather?.fetchedAt ?? null,
-      planError: errors.plan ?? (config.athletept ? errors.athletept : null) ?? (config.garmin ? errors.garmin : null),
+      planError: (config.server ? errors.plan : null) ?? (config.athletept ? errors.athletept : null) ?? (config.garmin ? errors.garmin : null),
       // Für die Dev-Leiste: Garmin getrennt, null ohne Key.
       garminAt: garmin()?.fetchedAt ?? null,
       garminError: config.garmin ? errors.garmin : null,

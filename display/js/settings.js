@@ -1,6 +1,6 @@
 // Einstellungen am Rahmen (Einstellungen.dc.html): Tipp auf das Sync-Symbol im Wochenplan öffnet sie.
 // Links die Tabs Status · Anzeige · Anpassen · System, rechts der Inhalt. Gefährliches (WLAN ändern, Neustart, Aus) braucht 2 s Halten.
-import { hhmm, esc } from "./util.js";
+import { hhmm, esc, since } from "./util.js";
 
 export const TABS = [["status", "STATUS"], ["display", "ANZEIGE"], ["sensor", "SENSOR"], ["customize", "ANPASSEN"], ["system", "SYSTEM"]];
 // Radar-Reichweite in Toren zu 0,75 m (wie daemon/system/ld2410.js).
@@ -13,14 +13,14 @@ const SLIDESHOW_MAX = 120, OFF_MAX = 600;
 export const stepUp = v => STEPS.find(s => s > v);
 export const stepDown = v => [...STEPS].reverse().find(s => s < v);
 
-const time = ms => hhmm(new Date(ms));
+const time = ms => since(new Date(ms));
 // Dev-Presets haben Bruchteile von Minuten.
 const minutes = v => (v < 1 ? `${Math.round(v * 60)} s` : `${v} min`);
 
 // signal in dBm → 0–4 Balken
 export const bars = dbm => (dbm == null ? 0 : [-85, -75, -65, -55].filter(t => dbm >= t).length);
 
-function hold(action, label, { big = false, warn = false } = {}) {
+export function hold(action, label, { big = false, warn = false } = {}) {
   return `
     <button type="button" class="st-hold${big ? " big" : ""}${warn ? " warn" : ""}" data-hold="${action}">
       <span class="st-hold-fill"></span>
@@ -45,9 +45,10 @@ function renderStatus({ daemon, sync, syncing }) {
   const n = offline ? 0 : bars(sys.signal);
   const wifi = offline
     ? `<div class="st-wifi-name warn">${sys.wifi ? "Kein Internet" : "Nicht verbunden"}</div>
-       <div class="st-wifi-sub">${sys.wifi ? esc(sys.wifi) : "WLAN getrennt"} · neuer Versuch alle 30 s</div>`
+       <div class="st-wifi-sub">${esc(sys.wifi || daemon.error?.message || "WLAN getrennt")} · neuer Versuch alle 30 s</div>
+       <div class="st-wifi-sub">Neues WLAN? „WLAN ändern“ halten</div>`
     : `<div class="st-wifi-name">${esc(sys.wifi ?? "–")}</div>
-       <div class="st-wifi-sub">rahmen.local${sys.ip ? ` · ${esc(sys.ip)}` : ""}</div>`;
+       <div class="st-wifi-sub">${esc(daemon?.adminUrl?.replace(/^https?:\/\//, "") ?? "rahmen.local/admin")}</div>`;
 
   const sources = sync?.sources ?? {};
   const configured = SOURCES.map(([k]) => sources[k]).filter(s => s?.configured);
@@ -213,7 +214,7 @@ function renderSystem({ d, daemon, app }) {
     <div class="st-kicker st-modern">GERÄT</div>
     <div class="st-facts">${rows.map(([k, v]) => `<div class="st-fact"><span>${k}</span><span>${esc(v)}</span></div>`).join("")}</div>
     <div class="st-kicker st-modern">ADMIN-BEREICH</div>
-    <div class="st-holds">${hold("admin-reset", "Passwort zurücksetzen", { warn: true })}</div>
+    <div class="st-holds">${hold("admin-reset", "Passwort zurücksetzen", { warn: true })}${hold("factory", "Werkseinstellung", { warn: true })}</div>
     <div class="st-grow"></div>
     <div class="st-kicker st-modern">NEUSTART &amp; AUS</div>
     <div class="st-holds">${hold("reboot", "Neu starten", { big: true })}${hold("poweroff", "Herunterfahren", { big: true, warn: true })}</div>

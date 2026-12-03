@@ -6,7 +6,7 @@ const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 
-test("kaputtes %-Escape: 400, Daemon läuft weiter", async t => {
+test("kaputtes %-Escape: 400, Daemon läuft weiter; /health display per /api/alive", async t => {
   const port = String(20000 + Math.floor(Math.random() * 20000));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "rahmen-"));
   const proc = spawn(process.execPath, [path.join(__dirname, "server.js")], {
@@ -23,6 +23,10 @@ test("kaputtes %-Escape: 400, Daemon läuft weiter", async t => {
   }
   assert.equal((await fetch(url("/%E0"))).status, 400);
   assert.equal((await fetch(url("/health"))).status, 200);
+  // Display gilt erst als da, wenn die Seite sich meldet.
+  assert.equal((await (await fetch(url("/health"))).json()).display, false);
+  assert.equal((await fetch(url("/api/alive"), { method: "POST" })).status, 200);
+  assert.equal((await (await fetch(url("/health"))).json()).display, true);
   // Geerbte Object.prototype-Schlüssel sind keine Aktionen.
   assert.equal((await fetch(url("/api/frame/constructor"), { method: "POST" })).status, 404);
 });

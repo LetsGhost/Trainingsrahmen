@@ -162,7 +162,11 @@ body {
   letter-spacing: 0.06em;
   color: var(--muted);
 }
-.sync .icon { width: 13px; height: 13px; stroke-width: 2; }
+.sync .icon { width: 13px; height: 13px; stroke-width: 2; flex-shrink: 0; }
+/* Fehlermeldungen nennen Quelle, Problem und Abhilfe: bis zu zwei Zeilen, danach abgeschnitten statt die Erholungswerte zu verdrängen. */
+.sync { min-width: 0; text-align: right; }
+.sync span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.recovery { flex-shrink: 0; }
 
 /* Slideshow: zwei Bilder übereinander, nur opacity wird animiert. */
 .slideshow { flex: 1; position: relative; background: var(--slide-bg); overflow: hidden; }
@@ -215,6 +219,7 @@ body {
 .su-note { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--muted); }
 .su-qr { width: 180px; height: 180px; flex-shrink: 0; background: var(--qr-bg); }
 .su-qr img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.su-foot { display: flex; align-items: center; gap: 10px; padding: 0 31px 20px; }
 .su-done .icon { width: 125px; height: 125px; stroke-width: 1.4; color: var(--accent); }
 
 /* AUS: Backlight ist aus; am PC bleibt der Rahmen schwarz. */

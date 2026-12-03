@@ -130,6 +130,28 @@ test("startHotspot: nach falschem WLAN-Passwort gleiches Hotspot-Passwort, sonst
   assert.match(first.password, /^[a-z2-9]{8}$/);
 });
 
+test("startHotspot: Passwort aus der letzten hostapd.conf, auch nach einem Daemon-Neustart", async t => {
+  const fs = require("fs");
+  t.mock.method(fs, "writeFileSync", () => {});
+  t.mock.method(fs, "mkdirSync", () => {});
+  const readFileSync = fs.readFileSync;
+  t.mock.method(fs, "readFileSync", (file, ...rest) =>
+    (String(file).endsWith("hostapd.conf") ? "interface=wlan0\nwpa_passphrase=abcd2345\n" : readFileSync(file, ...rest)));
+  respond = fakeNmcli();
+  assert.equal((await adapter().startHotspot()).password, "abcd2345");
+});
+
+test("connectWifi: Netz nicht in der Liste → als verstecktes Netz anlegen", async () => {
+  respond = fakeNmcli();
+  const a = adapter();
+  await a.scanWifi();
+  await a.connectWifi({ ssid: "Heim", password: "geheim123" });
+  assert.ok(!calls.find(c => c.startsWith("nmcli connection add")).includes("hidden"));
+  calls = [];
+  await a.connectWifi({ ssid: "Versteckt", password: "geheim123" });
+  assert.ok(calls.find(c => c.startsWith("nmcli connection add")).includes("802-11-wireless.hidden yes"));
+});
+
 test("status: verbundenes WLAN und Signal in dBm", async () => {
   respond = fakeNmcli({ saved: { ssid: "Heim", password: "geheim123" }, active: "Heim" });
   const a = adapter();

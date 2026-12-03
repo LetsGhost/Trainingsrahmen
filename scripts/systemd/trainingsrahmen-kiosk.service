@@ -14,6 +14,10 @@ Wants=trainingsrahmen.service
 Conflicts=getty@tty1.service
 After=getty@tty1.service
 ConditionPathExists=/dev/tty1
+# Absturzschleife (5 Starts in 2 Minuten): letzten guten Stand per trainingsrahmen-rescue.service zurückholen.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+OnFailure=trainingsrahmen-rescue.service
 
 [Service]
 Type=simple

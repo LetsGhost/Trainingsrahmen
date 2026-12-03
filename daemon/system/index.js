@@ -14,6 +14,8 @@
 //   configureSensor({ gates, sensitivity })  Radar einstellen (ld2410.js), wirft FrameError("SENSOR_OFFLINE" | "SENSOR_FAILED")
 //   sensor()                          → { online, present, distanceCm | null } für die Live-Anzeige
 //   readCpuTemp()                     → °C | null
+//   throttled()                       → Bits von get_throttled (Unterspannung, Hitze) | null
+//   logs()                            → letzte Log-Zeilen aller Rahmen-Dienste als Text (Download im Admin)
 //   power("reboot" | "poweroff")      Pi neu starten oder herunterfahren (Admin-Bereich)
 //   status()                          → { hotspot, wifi, backlight, ip, signal (dBm) } für Dev-Leiste und Admin
 //

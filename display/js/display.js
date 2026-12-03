@@ -6,7 +6,7 @@ import { renderSetup } from "./setup.js";
 import { renderSettings, renderPower, renderUpdate, renderSensorLive, stepUp, stepDown, MIN_GATES, MAX_GATES, NIGHT_FROM, NIGHT_TO, DARK_FROM, DARK_TO } from "./settings.js";
 import { showSlideshow, stopSlideshow } from "./slideshow.js";
 import * as motion from "./motion.js";
-import { DOW_SHORT, DOW_LONG, MONTHS, pad, hhmm, esc, icon, dowIndex, hyphenate } from "./util.js";
+import { DOW_SHORT, DOW_LONG, MONTHS, pad, hhmm, esc, icon, dowIndex, hyphenate, since } from "./util.js";
 
 const ACTIVITY_THROTTLE_MS = 2000;
 const DAY_VIEW_MS = 60 * 1000;
@@ -143,10 +143,11 @@ function renderFoot() {
     : "";
   // Stand = letzter erfolgreicher Abruf des Plans durch den Daemon.
   const s = state.sync;
-  const stand = s?.planAt ? hhmm(new Date(s.planAt)) : null;
+  const stand = s?.planAt ? since(new Date(s.planAt), now()) : null;
   let sync;
-  if (state.daemon?.setup === "OFFLINE") sync = `${icon("wifi-off")}<span>Offline${stand ? ` · Stand ${stand}` : ""}</span>`;
-  else if (s?.planError) sync = `${icon("wifi-off")}<span>${esc(s.planError.message)}${stand ? ` · Stand ${stand}` : ""}</span>`;
+  if (state.daemon?.setup === "OFFLINE") sync = `${icon("wifi-off")}<span>${esc(state.daemon.error?.message ?? "Offline")}${stand ? ` · Stand ${stand}` : ""}</span>`;
+  // Nur „nicht erreichbar“ ist ein Netzproblem; abgelehnte Keys oder kaputte Antworten bekommen das Warnsymbol.
+  else if (s?.planError) sync = `${icon(s.planError.code === "SERVER_UNREACHABLE" ? "wifi-off" : "triangle-alert")}<span>${esc(s.planError.message)}${stand ? ` · Stand ${stand}` : ""}</span>`;
   // Das Portal fragt nur das WLAN ab; ohne Zugang zum Trainingsplan bliebe hier sonst „Sync …“ stehen.
   else if (s?.sources && !s.sources.plan.configured && !s.sources.athletept.configured) sync = `${icon("wifi")}<span>Trainingsplan im Admin-Bereich eintragen</span>`;
   else sync = `${icon("wifi")}<span>${state.app?.demo ? "Demo · " : ""}Sync ${stand ?? "…"}</span>`;
@@ -217,7 +218,7 @@ function drawScreen(d, screen) {
   pollSensor(screen === "settings" && state.settingsTab === "sensor");
   if (screen === "power") frame.innerHTML = renderPower(state.power);
   else if (screen === "update") frame.innerHTML = renderUpdate(state.app.update);
-  else if (screen === "setup") frame.innerHTML = renderSetup(state.daemon, setupDone());
+  else if (screen === "setup") frame.innerHTML = renderSetup(state.daemon, setupDone(), state.notice);
   else if (screen === "settings") {
     frame.innerHTML = renderSettings({
       d, tab: state.settingsTab, daemon: state.daemon, sync: state.sync, app: state.app, syncing: state.syncing, notice: state.notice,
@@ -262,13 +263,25 @@ async function load() {
 }
 
 // Die Uhr ist das Einzige, was sich ohne Sync ändert: ein Render pro Minute, auf die volle Minute ausgerichtet.
+// Nach Mitternacht neu laden, weil der Daemon Erholung, Wetter und Wochenplan nur für heute bzw. diese Woche liefert.
+let tickDate = now().toDateString();
 function scheduleTick() {
-  setTimeout(() => { render(); scheduleTick(); }, 60000 - (now().getTime() % 60000) + 50);
+  setTimeout(() => {
+    const date = now().toDateString();
+    if (date !== tickDate) load();
+    else render();
+    tickDate = date;
+    scheduleTick();
+  }, 60000 - (now().getTime() % 60000) + 50);
 }
 
 // Zustand vom Daemon. EventSource verbindet sich nach einem Abbruch selbst neu.
+// Lebenszeichen an den Daemon, damit er merkt, wenn das Display hängt.
+const beat = () => fetch("/api/alive", { method: "POST" }).catch(() => {});
+
 function listen() {
   const events = new EventSource("/events");
+  events.onopen = beat;
   events.onmessage = e => {
     const msg = JSON.parse(e.data);
     // Nach einem Update läuft ein anderer Commit: Seite neu laden, damit auch das Display den neuen Stand hat.
@@ -399,6 +412,8 @@ async function power(action) {
 const HOLD_ACTIONS = {
   "wifi-reset": () => frameAction("wifi-reset").then(render),
   "admin-reset": () => frameAction("admin-reset").then(render),
+  factory: () => frameAction("factory").then(render),
+  "wifi-restore": () => frameAction("wifi-restore").then(render),
   reboot: () => power("reboot"), poweroff: () => power("poweroff") };
 
 // Halten: Füllung per CSS-Übergang; nach 2 s löst die Aktion aus, Loslassen vorher bricht ab.
@@ -407,7 +422,7 @@ let holdButton = null;
 frame.addEventListener("pointerdown", e => {
   const button = e.target.closest("[data-hold]");
   // Ein zweiter Finger startet kein zweites Halten; sonst feuerten Neustart und Herunterfahren beide.
-  if (!button || holdButton || frame.dataset.screen !== "settings") return;
+  if (!button || holdButton || !["settings", "setup"].includes(frame.dataset.screen)) return;
   holdButton = button;
   button.classList.add("holding");
   holdTimer = setTimeout(() => {
@@ -517,3 +532,4 @@ frame.addEventListener("click", e => {
 render();
 listen();
 scheduleTick();
+setInterval(beat, 20000);

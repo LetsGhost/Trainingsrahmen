@@ -6,6 +6,10 @@
 Description=Trainingsrahmen Daemon
 After=network.target NetworkManager.service
 Wants=NetworkManager.service
+# Absturzschleife (5 Starts in 2 Minuten): letzten guten Stand per trainingsrahmen-rescue.service zurückholen.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+OnFailure=trainingsrahmen-rescue.service
 
 [Service]
 Type=simple

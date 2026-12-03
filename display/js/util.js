@@ -12,6 +12,10 @@ export const icon = name => `<svg class="icon" viewBox="0 0 24 24"><use href="as
 // Montag = 0 … Sonntag = 6
 export const dowIndex = d => (d.getDay() + 6) % 7;
 
+// Zeitpunkt eines Stands: heute nur die Uhrzeit, sonst mit Tag, damit ein alter Stand nicht wie ein aktueller aussieht.
+export const since = (d, ref = new Date()) =>
+  d.toDateString() === ref.toDateString() ? hhmm(d) : `${DOW_SHORT[dowIndex(d)]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${hhmm(d)}`;
+
 // Weiche Trennstellen für lange Wörter. Chromium hat auf dem Pi offline kein Trenn-Wörterbuch, daher eine
 // einfache Regel: zwischen zwei Vokalen vor dem letzten Konsonanten trennen (Stei-ge-rungs-läu-fen, Rü-cken).
 // Diphthonge und ch, ck, sch, ph, qu bleiben zusammen; vorn und hinten bleiben mindestens 3 Zeichen.

@@ -3,7 +3,7 @@
 #   1. git fetch des eingestellten Branches; gibt es nichts Neues, Ende.
 #   2. git pull --ff-only, danach scripts/update.sh aus dem neuen Stand ausführen.
 #   3. Daemon neu starten und warten, bis /health den neuen Commit meldet.
-#   4. Klappt 2 oder 3 nicht binnen 30 s, zurück auf den vorherigen Commit und Daemon neu starten.
+#   4. Klappt 2 oder 3 nicht binnen 90 s, zurück auf den vorherigen Commit und Daemon neu starten.
 # Läuft als eigene systemd-Unit (scripts/systemd/trainingsrahmen-update.service), damit der Neustart
 # des Daemons dieses Skript nicht mit beendet. Den Fortschritt liest das Admin-Panel aus data/update.json.
 set -uo pipefail
@@ -14,7 +14,8 @@ REMOTE="${FRAME_UPDATE_REMOTE:-origin}"
 BRANCH="${FRAME_UPDATE_BRANCH:-production}"
 HEALTH_URL="${FRAME_HEALTH_URL:-http://localhost:8080/health}"
 RESTART_CMD="${FRAME_RESTART_CMD:-systemctl restart trainingsrahmen.service}"
-HEALTH_TIMEOUT_S=30
+# Kaltstart von Chromium und Display auf dem Pi 3B+ braucht länger als 30 s.
+HEALTH_TIMEOUT_S=90
 STATUS_FILE="$DATA_DIR/update.json"
 
 OLD=""
@@ -60,6 +61,8 @@ rollback() {
 }
 
 cd "$APP_DIR" || { status failed "App-Verzeichnis fehlt"; exit 1; }
+# Sperrdateien eines durch Stromausfall abgebrochenen git-Laufs blockieren sonst jedes weitere Update.
+find .git -name '*.lock' -mmin +5 -delete 2>/dev/null || true
 OLD="$(git rev-parse HEAD)"
 
 status running "Suche nach Updates"
@@ -91,9 +94,17 @@ if [ -f scripts/update.sh ] && ! bash scripts/update.sh; then
   rollback "Update-Skript fehlgeschlagen"
 fi
 
+# Geänderte systemd-Units und Regeln mitnehmen; scheitert das (z. B. sudo), läuft das Update trotzdem weiter.
+# Nur unter systemd (INVOCATION_ID), nie beim Test-Klon in der Entwicklung.
+if [ -n "${INVOCATION_ID:-}" ]; then
+  bash scripts/install-services.sh --no-start || echo "Units nicht aktualisiert" >&2
+fi
+
 status running "Starte neu"
 $RESTART_CMD
 if ! healthy "$NEW"; then
   rollback "Neuer Stand antwortet nicht binnen ${HEALTH_TIMEOUT_S} s"
 fi
+# Neuer Stand läuft: ab jetzt Ziel von trainingsrahmen-rescue.service.
+git update-ref refs/rahmen/good HEAD 2>/dev/null || true
 status done "Aktualisiert"

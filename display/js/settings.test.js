@@ -18,3 +18,10 @@ test("Stepper: Raster und Werte dazwischen", () => {
   assert.equal(stepDown(1), undefined);
   assert.equal(stepUp(600), undefined);
 });
+
+test("since: heute nur Uhrzeit, sonst mit Tag", async () => {
+  const { since } = await import("./util.js");
+  const ref = new Date(2026, 11, 3, 9, 0);
+  assert.equal(since(new Date(2026, 11, 3, 7, 5), ref), "07:05");
+  assert.equal(since(new Date(2026, 11, 2, 22, 30), ref), "MI 02.12. 22:30");
+});

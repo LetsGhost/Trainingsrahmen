@@ -6,6 +6,8 @@ const fs = require("fs");
 const { FrameError } = require("./errors");
 
 const API = "https://api.open-meteo.com/v1/forecast";
+const UNREACHABLE = () => new FrameError("WEATHER_UNREACHABLE", "Open-Meteo nicht erreichbar, neuer Versuch läuft automatisch");
+const BAD_DATA = () => new FrameError("BAD_DATA", "Open-Meteo liefert unvollständige Daten, neuer Versuch läuft automatisch");
 const TIMEOUT_MS = 10000;
 
 // WMO-Wettercodes → Text und Icon aus dem Sprite.
@@ -42,7 +44,7 @@ function nextHours(h, now) {
 
 function adapt(json, place) {
   const c = json.current, d = json.daily;
-  if (!c || !d?.time?.length) throw new FrameError("BAD_DATA", "Open-Meteo liefert unvollständige Daten");
+  if (!c || !d?.time?.length) throw BAD_DATA();
   const now = describe(c.weather_code, c.is_day === 1);
   return {
     place,
@@ -71,7 +73,7 @@ module.exports = function createWeather({ dev, sim, fixture }) {
   return {
     async fetch({ name, lat, lon }) {
       if (dev && !sim.liveWeather) {
-        if (sim.noInternet) throw new FrameError("WEATHER_UNREACHABLE", "Open-Meteo nicht erreichbar");
+        if (sim.noInternet) throw UNREACHABLE();
         return { ...JSON.parse(fs.readFileSync(fixture, "utf8")), place: name };
       }
       const params = new URLSearchParams({
@@ -87,10 +89,16 @@ module.exports = function createWeather({ dev, sim, fixture }) {
       try {
         res = await fetch(`${API}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       } catch {
-        throw new FrameError("WEATHER_UNREACHABLE", "Open-Meteo nicht erreichbar");
+        throw UNREACHABLE();
       }
-      if (!res.ok) throw new FrameError("WEATHER_ERROR", `Open-Meteo antwortet mit ${res.status}`);
-      return adapt(await res.json(), name);
+      if (!res.ok) throw new FrameError("WEATHER_ERROR", `Open-Meteo antwortet mit ${res.status}, löst sich meist von selbst`);
+      try {
+        return adapt(await res.json(), name);
+      } catch (err) {
+        // Kaputtes JSON oder fehlende Felder: der Grund gehört ins Log, aufs Display nur, dass es von selbst wieder geht.
+        if (!(err instanceof FrameError)) console.error(err);
+        throw BAD_DATA();
+      }
     }
   };
 };

@@ -1,0 +1,19 @@
+# Rettung: setzt das Repo auf den letzten Stand zurück, mit dem das Display lief (refs/rahmen/good, gesetzt von
+# kiosk.sh und self-update.sh), und startet Daemon und Kiosk neu. Startet per OnFailure= aus Daemon- und Kiosk-Unit
+# nach einer Absturzschleife und aus kiosk.sh, wenn der Daemon nicht antwortet. Das Skript steht hier in der Unit,
+# damit es auch bei kaputtem Repo-Stand läuft. Achtung: verwirft per deploy.sh eingespielte, nicht committete Änderungen.
+# Vorher: Sperrdateien eines abgebrochenen git-Laufs weg; ist der Index kaputt, neu aufbauen.
+# Darf der User laut scripts/system/trainingsrahmen.rules (polkit) starten. @USER@ und @DIR@ setzt scripts/install-services.sh ein.
+# Logs: journalctl -u trainingsrahmen-rescue
+
+[Unit]
+Description=Trainingsrahmen: letzten guten Stand wiederherstellen
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/bin/bash -c 'find .git -name "*.lock" -mmin +2 -delete; g=$$(git rev-parse -q --verify refs/rahmen/good) || exit 0; git reset -q --hard "$$g" || { rm -f .git/index; git reset -q --hard "$$g"; }'
+# + : als root, der User darf reset-failed nicht.
+ExecStartPost=+/bin/systemctl reset-failed trainingsrahmen.service trainingsrahmen-kiosk.service
+ExecStartPost=+/bin/systemctl restart trainingsrahmen.service trainingsrahmen-kiosk.service

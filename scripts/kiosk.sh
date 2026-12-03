@@ -21,7 +21,7 @@ PORT="${PORT:-8080}"
 URL="http://localhost:$PORT/display"
 HEALTH="http://localhost:$PORT/health"
 ROTATION="${FRAME_ROTATION:-normal}"
-# So lange darf es dauern, bis das Display an /events hängt; danach so lange ohne Display, bis neu gestartet wird.
+# So lange darf es dauern, bis sich das Display über /api/alive meldet; danach so lange ohne Display, bis neu gestartet wird.
 READY_TIMEOUT_SEC="${FRAME_READY_TIMEOUT_SEC:-90}"
 LOST_TIMEOUT_SEC="${FRAME_LOST_TIMEOUT_SEC:-60}"
 DAEMON_WAIT_SEC=60
@@ -76,10 +76,15 @@ trap 'stopping=1; exit 143' TERM INT
 
 echo "Warte auf den Daemon unter $HEALTH …"
 waited=0
+RESCUE=0
 until curl -fs -o /dev/null "$HEALTH"; do
   if [ "$waited" -ge $((DAEMON_WAIT_SEC * 5)) ]; then
-    echo "Daemon antwortet nach ${DAEMON_WAIT_SEC} s nicht (journalctl -u trainingsrahmen)." >&2
-    exit 1
+    # Statt schwarzem Bildschirm eine Notfall-Seite ohne Server zeigen und den letzten guten Stand zurückholen.
+    echo "Daemon antwortet nach ${DAEMON_WAIT_SEC} s nicht (journalctl -u trainingsrahmen) – Notfall-Seite, starte Rettung." >&2
+    RESCUE=1
+    URL="file://$DIR/display/notfall.html"
+    systemctl start --no-block trainingsrahmen-rescue.service || true
+    break
   fi
   sleep 0.2
   waited=$((waited + 1))
@@ -159,8 +164,8 @@ else
   BROWSER_PID=$!
 fi
 
-# Überwachung: Browser zu → Ende (systemd startet neu). Hängt das Display nicht binnen READY_TIMEOUT_SEC an
-# /events (weißer Bildschirm, Absturz der Seite) oder ist es danach LOST_TIMEOUT_SEC weg → Ende mit Fehler.
+# Überwachung: Browser zu → Ende (systemd startet neu). Meldet sich das Display nicht binnen READY_TIMEOUT_SEC
+# über /api/alive (weißer Bildschirm, Absturz oder eingefrorene Seite) oder ist es danach LOST_TIMEOUT_SEC weg → Ende mit Fehler.
 # Antwortet der Daemon gar nicht (Neustart beim Update), wird nur gewartet.
 started=$SECONDS
 lost_since=""
@@ -173,13 +178,22 @@ while true; do
     exit "$([ "$status" -eq 0 ] && echo 1 || echo "$status")"
   fi
   health="$(curl -fs --max-time 2 "$HEALTH" || true)"
-  if [ -n "$health" ]; then
+  # Notfall-Seite: Sobald der Daemon wieder antwortet, ohne Fehlstart enden; systemd lädt dann das echte Display.
+  if [ "$RESCUE" -eq 1 ]; then
+    if [ -n "$health" ]; then
+      echo "Daemon antwortet wieder – lade das Display."
+      stopping=1
+      exit 0
+    fi
+  elif [ -n "$health" ]; then
     if [[ "$health" == *'"display":true'* ]]; then
       lost_since=""
       if [ "$ready" -eq 0 ]; then
         ready=1
         rm -f "$FAIL_FILE"
         echo "Display nach $((SECONDS - started)) s sichtbar."
+        # Letzter guter Stand für trainingsrahmen-rescue.service (setzt das Repo bei Absturzschleifen hierher zurück).
+        git -C "$DIR" update-ref refs/rahmen/good HEAD 2>/dev/null || true
       fi
     elif [ "$ready" -eq 0 ] && [ $((SECONDS - started)) -ge "$READY_TIMEOUT_SEC" ]; then
       echo "Display nach ${READY_TIMEOUT_SEC} s nicht da (weißer Bildschirm?) – Neustart." >&2

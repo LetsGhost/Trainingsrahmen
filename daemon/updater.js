@@ -4,6 +4,7 @@
 // wenn FRAME_UPDATE_DIR ausdrücklich auf einen Test-Klon zeigt, damit nie ins Arbeitsverzeichnis gepullt wird.
 const { execFile, execFileSync, spawn } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { FrameError } = require("./errors");
 const { writeAtomic } = require("./config");
@@ -48,6 +49,12 @@ function createUpdater({ dev, rootDir, baseDir, dataDir, config, port }) {
 
   function writeStatus(state, message) {
     writeAtomic(statusFile, JSON.stringify({ state, message, at: Date.now(), from: commit ?? "", to: "" }));
+  }
+
+  // Strom weg oder Neustart mitten im Update: Das Skript meldet sich nie mehr, sonst stünde „läuft“ bis zur Frist im Admin.
+  const interrupted = lastRun();
+  if (interrupted?.state === "running" && interrupted.at < Date.now() - os.uptime() * 1000) {
+    writeStatus("failed", "Update durch Neustart abgebrochen");
   }
 
   return {

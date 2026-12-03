@@ -18,6 +18,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_USER="$(id -un)"
 NODE_MIN=18
 WIFI_COUNTRY="${FRAME_WIFI_COUNTRY:-DE}"
+# Ohne Zeitzone läuft der Pi auf UTC: Wochenplan, Nachtruhe und Auto-Dunkel lägen eine bis zwei Stunden daneben.
+TIMEZONE="${FRAME_TZ:-Europe/Berlin}"
 # Overlay für das Waveshare 7" DSI (800 × 480); „none“ lässt config.txt in Ruhe.
 DSI_OVERLAY="${FRAME_DSI_OVERLAY:-vc4-kms-dsi-7inch}"
 
@@ -61,6 +63,8 @@ if [ -z "$(sudo raspi-config nonint get_wifi_country 2>/dev/null || true)" ]; th
   sudo raspi-config nonint do_wifi_country "$WIFI_COUNTRY"
 fi
 sudo rfkill unblock wifi || true
+sudo timedatectl set-timezone "$TIMEZONE"
+echo "Zeitzone $TIMEZONE"
 
 step "Display (DSI) und I2C für den Touch"
 CONFIG=/boot/firmware/config.txt
@@ -99,8 +103,8 @@ else
   echo "Bleibt „$(hostname)“ (erreichbar als $(hostname).local)."
 fi
 
-step "Gruppen für GPIO, UART, Display, Touch, Netzwerk"
-for group in gpio dialout i2c video render input netdev; do
+step "Gruppen für GPIO, UART, Display, Touch, Netzwerk, Journal (Logs im Admin)"
+for group in gpio dialout i2c video render input netdev systemd-journal; do
   if getent group "$group" >/dev/null; then
     sudo usermod -aG "$group" "$APP_USER"
   fi

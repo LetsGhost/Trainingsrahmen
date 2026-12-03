@@ -99,6 +99,9 @@ const isLocal = req => LOCAL.has(req.socket.remoteAddress);
 // res → "local" (Display am Pi), "admin" (angemeldet) oder "public" (z. B. Handy im Portal)
 const clients = new Map();
 let displaySeen = false;
+// Letztes Lebenszeichen der Display-Seite (POST /api/alive, etwa alle 20 s).
+let displayBeat = 0;
+const DISPLAY_BEAT_MS = 60 * 1000;
 
 function message(level) {
   const f = frame.snapshot();
@@ -201,6 +204,7 @@ function readBody(req, limit) {
   });
 }
 
+const resetScript = createReset({ rootDir: ROOT, baseDir: configStore.BASE_DIR, demo: DEMO });
 const admin = createAdmin({
   config,
   saveConfig: configStore.save,
@@ -210,7 +214,7 @@ const admin = createAdmin({
   backend,
   updater,
   system,
-  reset: createReset({ rootDir: ROOT, baseDir: configStore.BASE_DIR, demo: DEMO }),
+  reset: resetScript,
   demo: DEMO,
   dataDir: configStore.DATA_DIR,
   http: { sendJson, sendStatic, readJson, readBody, ADMIN_DIR }
@@ -283,6 +287,9 @@ const FRAME_ACTIONS = {
   settings: body => admin.updateSettings({ display: body.display, deadlines: body.deadlines, sensor: body.sensor, night: body.night }),
   "wifi-reset": () => frame.reset({ keepAdmin: true }),
   "admin-reset": () => admin.resetPassword(),
+  factory: () => resetScript("factory"),
+  // Nicht abwarten: Das Verbinden dauert bis zu 2 Minuten, den Verlauf zeigt das Display per SSE.
+  "wifi-restore": () => void frame.restoreWifi().catch(err => console.error(err)),
   reboot: () => system.power("reboot"),
   poweroff: () => system.power("poweroff")
 };
@@ -414,14 +421,20 @@ function handle(req, res) {
   }
   if (pathname === "/events") return openEvents(req, res);
   // commit: damit self-update.sh nach dem Neustart prüfen kann, ob der neue Stand läuft.
-  // display: Der Kiosk-Browser hängt an /events; scripts/kiosk.sh startet ihn neu, wenn das ausbleibt.
-  // ok: Kiosk hängt am Display und der Radar antwortet (nur Info; self-update.sh prüft display). screen nur zur Info, aus ist im Ruhemodus normal.
+  // display: Die Display-Seite meldet sich regelmäßig über /api/alive; scripts/kiosk.sh startet den Kiosk neu, wenn das
+  // ausbleibt. Ein offenes /events allein reicht nicht: Eine eingefrorene Seite hält die Verbindung trotzdem offen.
+  // ok: Display lebt und der Radar antwortet (nur Info; self-update.sh prüft display). screen nur zur Info, aus ist im Ruhemodus normal.
   if (pathname === "/health") {
-    const display = [...clients.values()].includes("local");
+    const display = Date.now() - displayBeat < DISPLAY_BEAT_MS;
     const sensor = system.sensor().online;
     return sendJson(res, 200, { ok: display && sensor, commit: updater.commit(), demo: DEMO, display, sensor, screen: system.status().backlight });
   }
   if (pathname.startsWith("/api/frame/") && req.method === "POST") return handleFrameAction(req, res, pathname.slice("/api/frame/".length));
+  if (pathname === "/api/alive" && req.method === "POST") {
+    if (!isLocal(req)) return sendJson(res, 403, { error: "Nur am Rahmen" });
+    displayBeat = Date.now();
+    return sendJson(res, 200, { ok: true });
+  }
   if (pathname === "/api/activity" && req.method === "POST") {
     frame.activity();
     return sendJson(res, 200, { ok: true });
@@ -446,7 +459,11 @@ function handle(req, res) {
   sendStatic(res, DISPLAY_DIR, rel);
 }
 
-http.createServer(handle).listen(PORT, () => {
+// Port belegt o. Ä.: mit Klartext im Log beenden; systemd startet neu und greift notfalls zur Rettung.
+http.createServer(handle).on("error", err => {
+  console.error(`Port ${PORT}: ${err.message}`);
+  process.exit(1);
+}).listen(PORT, () => {
   const notes = [DEV && `Dev-Leiste: http://localhost:${PORT}/debug`, DEMO && "Demo-Modus"].filter(Boolean).join(", ");
   console.log(`Trainingsrahmen läuft auf http://localhost:${PORT}${notes ? ` (${notes})` : ""}`);
   frame.boot();

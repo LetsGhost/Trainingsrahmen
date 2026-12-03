@@ -32,7 +32,7 @@ function renderNetworks() {
   return `<div class="p-networks">${rows}
     <label class="p-network">
       <input type="radio" name="ssid" value="${OTHER}"${draft.ssid === OTHER ? " checked" : ""}>
-      <span class="p-network-name">Anderes Netz …</span>
+      <span class="p-network-name">Nicht in der Liste? Namen eintippen …</span>
     </label>
   </div>
   ${draft.ssid === OTHER ? `<input type="text" name="other" placeholder="Name des WLANs" value="${esc(draft.other)}" autocapitalize="off" autocorrect="off">` : ""}`;
@@ -45,10 +45,7 @@ function renderForm() {
     ${error ? `<div class="p-error">${esc(error)}</div>` : ""}
     <form id="form" novalidate>
       <div class="p-field">
-        <div class="p-row" style="justify-content:space-between;align-items:center">
-          <span class="p-label">HEIM-WLAN</span>
-          <button type="button" class="p-secondary" id="rescan">Neu suchen</button>
-        </div>
+        <span class="p-label">HEIM-WLAN</span>
         ${renderNetworks()}
       </div>
       <div class="p-field">
@@ -67,7 +64,7 @@ function render() {
   if (state.sent || f?.connecting) {
     view.innerHTML = message(
       `Verbinde mit ${state.sent ?? f.connectingTo} …`,
-      "Schau jetzt auf den Rahmen. Dein Handy trennt sich gleich vom WLAN des Rahmens. Klappt etwas nicht, öffnet der Rahmen sein WLAN nach 30 Sekunden wieder."
+      "Schau jetzt auf den Rahmen. Dein Handy trennt sich gleich vom WLAN des Rahmens. Klappt etwas nicht, öffnet der Rahmen sein WLAN nach spätestens 2 Minuten wieder."
     );
   } else if (f && f.setup !== "SETUP_HOTSPOT" && f.setup !== "SETUP_ACCOUNT") {
     view.innerHTML = message("Der Rahmen ist eingerichtet.", "Du kannst diese Seite schließen.");
@@ -84,7 +81,6 @@ view.addEventListener("input", e => {
 });
 
 view.addEventListener("click", e => {
-  if (e.target.id === "rescan") scan();
   if (e.target.id === "reveal") {
     const input = document.getElementById("password");
     input.type = input.type === "password" ? "text" : "password";
@@ -104,7 +100,8 @@ view.addEventListener("submit", async e => {
     const res = await fetch("/api/setup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ wifi: { ssid, password: draft.password } })
+      // Offenes Netz: ein vorher getipptes Passwort nicht mitschicken, sonst legt nmcli WPA an und scheitert.
+      body: JSON.stringify({ wifi: { ssid, password: state.networks?.find(n => n.ssid === ssid)?.secure === false ? "" : draft.password } })
     });
     if (!res.ok) {
       state.formError = (await res.json()).error;

@@ -58,6 +58,7 @@ input[readonly] { background: var(--card); color: var(--label); }
   letter-spacing: 0.04em;
 }
 .secondary:hover { background: var(--today-col); }
+a.secondary { color: inherit; text-decoration: none; }
 
 .field { display: flex; flex-direction: column; gap: 6px; }
 .row { display: flex; gap: 8px; align-items: center; }

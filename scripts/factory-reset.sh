@@ -4,7 +4,7 @@
 # Danach startet der Daemon in der Einrichtung (Hotspot). Code und Pi OS bleiben, wie sie sind.
 #   ./scripts/factory-reset.sh        fragt nach
 #   ./scripts/factory-reset.sh -y     ohne Nachfrage
-# Ein WLAN, das im Pi Imager eingetragen wurde, bleibt in Pi OS; im Hotspot ist es ohnehin getrennt.
+# Auch ein WLAN, das im Pi Imager eingetragen wurde („preconfigured“), wird gelöscht.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,7 +28,8 @@ mkdir -p "$DATA"
 echo "data/ gelöscht."
 
 if command -v nmcli >/dev/null; then
-  for con in rahmen-wifi rahmen-hotspot; do
+  # preconfigured: WLAN aus dem Pi Imager. Bliebe es, verbände sich der Pi nach dem Hotspot dorthin statt ins neue WLAN.
+  for con in rahmen-wifi rahmen-hotspot preconfigured; do
     nmcli connection delete "$con" >/dev/null 2>&1 && echo "WLAN-Verbindung $con gelöscht." || true
   done
 fi

@@ -294,7 +294,11 @@ function renderDisplay() {
       </div>
       <div class="setting-hint pad">Gezählt ab der letzten Bewegung oder Berührung. Ohne Bilder geht das Display schon nach der ersten Frist aus.</div>
       <div class="row"><button class="secondary">Speichern</button><div class="msg" id="rest-msg"></div></div>
-    </form>`;
+    </form>
+    <div class="list soft">
+      ${switchRow("radarOff", "Radar ignorieren", "Nur Berührung weckt – falls das Display nie ausgeht. Aus: Nachtruhe wieder 22–7 Uhr", s.radarOff)}
+    </div>
+    <div class="msg" id="radar-msg"></div>`;
 
   $("#geo-form").addEventListener("submit", async e => {
     e.preventDefault();
@@ -323,11 +327,16 @@ function renderDisplay() {
       t.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === e.target));
     }
   }));
-  document.querySelectorAll("[data-switch]").forEach(b => b.addEventListener("click", async () => {
+  document.querySelectorAll('[data-switch]:not([data-switch="radarOff"])').forEach(b => b.addEventListener("click", async () => {
     const key = b.dataset.switch;
     const on = !state.settings.display[key];
     if (await save({ display: { [key]: on } }, "display-msg")) b.setAttribute("aria-pressed", on);
   }));
+  const radar = $('[data-switch="radarOff"]');
+  radar.addEventListener("click", async () => {
+    const on = !state.settings.radarOff;
+    if (await save({ radarOff: on }, "radar-msg")) radar.setAttribute("aria-pressed", on);
+  });
 
   $("#rest-form").addEventListener("submit", e => {
     e.preventDefault();
@@ -364,8 +373,9 @@ const keyField = (id, label, masked) => `
 function renderServices() {
   const s = state.settings;
   $("#main").innerHTML = `<div class="list">
-    ${serviceRow({ id: "server", name: "Trainingsplan", active: Boolean(s.server.url), missing: true, value: s.server.url || "nicht gesetzt", form: `
+    ${serviceRow({ id: "server", name: "Trainingsplan", active: Boolean(s.server.url), missing: !s.athletept.url, value: s.server.url || "nicht gesetzt", form: `
       <form class="block" id="server-form" novalidate>
+        <div class="setting-hint">Wochenplan vom Sport-Analytics-Server. URL leeren und speichern entfernt die Quelle.</div>
         <div class="grid2">
           <div class="field">
             <label class="label" for="url">SERVER-URL</label>
@@ -409,8 +419,11 @@ function renderServices() {
 
   $("#server-form").addEventListener("submit", async e => {
     e.preventDefault();
-    setMsg("server-msg", "Prüfe den Server …", true);
-    if (await save({ server: { url: $("#url").value, apiKey: $("#apiKey").value } }, "server-msg")) saved("server-msg", "Server erreichbar, gespeichert");
+    const url = $("#url").value.trim();
+    setMsg("server-msg", url ? "Prüfe den Server …" : "Entferne den Trainingsplan …", true);
+    if (await save({ server: { url, apiKey: $("#apiKey").value } }, "server-msg")) {
+      saved("server-msg", url ? "Server erreichbar, gespeichert" : "Trainingsplan entfernt");
+    }
   });
 
   $("#athletept-form").addEventListener("submit", async e => {
@@ -501,8 +514,10 @@ function renderSystem() {
     <dl class="status-list" id="status"></dl>
     <div class="row wrap">
       <button class="secondary" data-action="wifi-reset">WLAN ändern</button>
+      <button class="secondary" data-action="wake">Display aufwecken</button>
       <button class="secondary" data-action="reboot">Neu starten</button>
       <button class="secondary" data-action="poweroff">Herunterfahren</button>
+      <a class="secondary" href="/api/admin/logs" download>Logs herunterladen</a>
       <span class="row wrap" id="reset-actions"></span>
     </div>
     <div class="msg" id="action-msg"></div>
@@ -535,7 +550,13 @@ function formatUptime(sec) {
   return d ? `${d} T ${String(h).padStart(2, "0")} h` : `${h} h ${String(Math.floor((sec % 3600) / 60)).padStart(2, "0")} min`;
 }
 
-const time = ts => (ts ? new Date(ts).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "–");
+// Ein Stand von gestern soll nicht wie einer von heute aussehen.
+const time = ts => {
+  if (!ts) return "–";
+  const d = new Date(ts);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString("de-DE", sameDay ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
 
 // Zeichnet nur die Statusteile, die im aktuellen Bereich vorhanden sind; Eingaben bleiben unberührt.
 function renderStatus() {
@@ -573,6 +594,9 @@ function renderStatus() {
     ["IP-Adresse", s.ip ?? "–"],
     ["Laufzeit", formatUptime(s.uptimeSec)],
     ["CPU-Temperatur", s.cpuTemp != null ? `${Math.round(s.cpuTemp)} °C` : "–"],
+    // Bits seit dem Booten: Unterspannung 0x10001, Temperaturgrenze 0x80008.
+    ["Stromversorgung", s.throttled == null ? "–" : s.throttled & 0x10001 ? "Zu schwach – Original-Netzteil verwenden"
+      : s.throttled & 0x80008 ? "Zu heiß – Belüftung prüfen" : "OK"],
     ["Speicher", s.diskUsedPercent != null ? `${s.diskUsedPercent} % belegt` : "–"],
     ["Letzter Sync", s.sync.planError ? `${time(s.sync.planAt)} · ${s.sync.planError.message}` : time(s.sync.planAt)],
     ["Wetter", s.sync.weatherError ? s.sync.weatherError.message : time(s.sync.weatherAt)]
@@ -611,6 +635,11 @@ const ACTIONS = {
   "wifi-reset": power("wifi-reset",
     "WLAN wirklich ändern? Der Rahmen trennt sich vom Heimnetz und öffnet wieder seinen Hotspot. Danach geht es auf dem Display mit Schritt 1 weiter; das Admin-Passwort bleibt.",
     "Hotspot ist offen", "Folge den Schritten auf dem Display."),
+  async wake() {
+    const r = await api("wake", { method: "POST", body: {} });
+    setMsg("action-msg", r.ok ? "Display ist an" : r.error, r.ok);
+    if (r.ok) refreshStatus();
+  },
   reboot: power("reboot",
     "Rahmen wirklich neu starten? Das dauert etwa eine Minute.",
     "Rahmen startet neu", "Lade diese Seite in etwa einer Minute neu."),

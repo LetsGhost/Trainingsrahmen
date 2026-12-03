@@ -25,7 +25,7 @@ const SENSOR_BRIDGE = path.join(__dirname, "..", "..", "scripts", "ld2410-bridge
 // Ohne Messwert so lange gilt der Sensor als nicht erreichbar (er schickt rund 10 pro Sekunde).
 const SENSOR_STALE_MS = 3000;
 // Nicht über NetworkManager: Der kündigt im AP-Modus immer auch WPA-PSK-SHA256 an, daran scheitert der
-// Broadcom-Chip (BCM43430) beim Handshake, Handys melden „Passwort falsch“. hostapd mit reinem WPA-PSK geht.
+// WLAN-Chip des 3B+ (CYW43455) beim Handshake, Handys melden „Passwort falsch“. hostapd mit reinem WPA-PSK geht.
 const HOTSPOT_UNIT = "trainingsrahmen-hotspot.service";
 const HOTSPOT_CONF = path.join(BASE_DIR, "hostapd.conf");
 const WIFI_CON = "rahmen-wifi";
@@ -245,7 +245,8 @@ module.exports = function createPiAdapter({ port, sensor: sensorSettings }) {
       } catch {}
       // Gleiches Passwort bei jedem Neustart des Hotspots: Das Handy hat „Rahmen-XXXX“ mit dem alten gespeichert
       // und verbindet sich nach einem Fehlversuch sonst nicht wieder, auch nicht über den neuen QR-Code.
-      hotspotPassword ??= newPassword();
+      // Auch über einen Daemon-Neustart hinweg (Absturz, Update): aus der letzten hostapd.conf.
+      hotspotPassword ??= readFile(HOTSPOT_CONF)?.match(/^wpa_passphrase=(\S+)$/m)?.[1] ?? newPassword();
       const hotspot = { ssid: hotspotSsid(), password: hotspotPassword };
       // SSID und Passwort enthalten nur Buchstaben, Ziffern und „-“, brauchen also kein Escaping.
       const conf = [
@@ -295,7 +296,9 @@ module.exports = function createPiAdapter({ port, sensor: sensorSettings }) {
         await quiet(nmcli("connection", "delete", WIFI_CON));
         const security = password ? ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password] : [];
         try {
-          await nmcli("connection", "add", "type", "wifi", "ifname", IFACE, "con-name", WIFI_CON, "autoconnect", "yes", "ssid", ssid, ...security);
+          // Nicht in der Liste von vor dem Hotspot: vermutlich verstecktes Netz, das findet nmcli nur mit hidden.
+          const hidden = networks.some(n => n.ssid === ssid) ? [] : ["802-11-wireless.hidden", "yes"];
+          await nmcli("connection", "add", "type", "wifi", "ifname", IFACE, "con-name", WIFI_CON, "autoconnect", "yes", "ssid", ssid, ...security, ...hidden);
         } catch (err) {
           // nmcli prüft die Länge des Passworts (8–63 Zeichen) schon beim Anlegen.
           if (/psk/i.test(err.stderr)) throw new FrameError("WIFI_AUTH", "WLAN-Passwort ungültig");
@@ -315,8 +318,8 @@ module.exports = function createPiAdapter({ port, sensor: sensorSettings }) {
       } catch (err) {
         await refresh();
         if (isAuth(err)) throw new FrameError("WIFI_AUTH", "WLAN-Passwort falsch");
-        if (/no network with ssid|not found/i.test(err.stderr)) throw new FrameError("WIFI_NOT_FOUND", `WLAN „${ssid}“ nicht gefunden`);
-        throw new FrameError("WIFI_FAILED", "WLAN-Verbindung fehlgeschlagen");
+        if (/no network with ssid|not found/i.test(err.stderr)) throw new FrameError("WIFI_NOT_FOUND", `WLAN „${ssid}“ nicht gefunden. Name genau wie am Router? Router in Reichweite?`);
+        throw new FrameError("WIFI_FAILED", "WLAN-Verbindung fehlgeschlagen. Der Rahmen braucht ein Heim-WLAN mit WPA2-Passwort (kein Firmen- oder Gäste-Login).");
       }
       saved = { ssid, password };
       await refresh();
@@ -366,6 +369,16 @@ module.exports = function createPiAdapter({ port, sensor: sensorSettings }) {
     },
 
     // Darf der Rahmen-User laut polkit-Regel (scripts/system/trainingsrahmen.rules).
+    // Alle Units trainingsrahmen*, auch frühere Boots (Absturz vor einem Neustart). Lesen darf der User über die
+    // Gruppe systemd-journal (scripts/setup-pi.sh); sonst steht die Meldung von journalctl im Download.
+    async logs() {
+      try {
+        return await run("journalctl", ["-u", "trainingsrahmen*", "-n", "5000", "--no-pager", "-o", "short-iso"], 20000);
+      } catch (err) {
+        return `journalctl gescheitert: ${err.stderr?.trim() || err.message}\n`;
+      }
+    },
+
     async power(action) {
       try {
         await systemctl(action === "reboot" ? "reboot" : "poweroff");
@@ -389,6 +402,12 @@ module.exports = function createPiAdapter({ port, sensor: sensorSettings }) {
     async readCpuTemp() {
       const milli = Number(readFile("/sys/class/thermal/thermal_zone0/temp"));
       return Number.isFinite(milli) && milli > 0 ? Math.round(milli / 100) / 10 : null;
+    },
+
+    // Bits der Firmware: 0x1/0x10000 Unterspannung jetzt/seit Boot, 0x8/0x80000 Temperaturgrenze jetzt/seit Boot.
+    throttled() {
+      const value = parseInt(readFile("/sys/devices/platform/soc/soc:firmware/get_throttled"), 16);
+      return Number.isNaN(value) ? null : value;
     },
 
     status() {

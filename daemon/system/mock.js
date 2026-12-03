@@ -72,6 +72,10 @@ module.exports = function createMockAdapter({ sim, port }) {
       hw.brightness = level;
     },
 
+    async logs() {
+      return "Mock-Adapter: kein Journal. Am Pi stehen hier die Zeilen aus journalctl -u 'trainingsrahmen*'.\n";
+    },
+
     async power(action) {
       console.log(`Mock: ${action} (am Pi: systemctl ${action})`);
     },
@@ -97,6 +101,8 @@ module.exports = function createMockAdapter({ sim, port }) {
       lastMotion = Date.now();
       events.emit("motion");
     },
+
+    throttled: () => null,
 
     status() {
       return { adapter: "mock", ...hw, ip: hw.wifi ? lanAddress() : null, signal: hw.wifi ? -52 : null };

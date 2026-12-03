@@ -16,9 +16,13 @@ test("validateAthletept", () => {
 
 test("validate", () => {
   // Zugänge im Portal-Input werden ignoriert, die gibt es nur im Admin-Bereich.
-  const input = { wifi: { ssid: " Heim ", password: "pw" }, server: { url: "https://s.de", apiKey: "k" } };
-  assert.deepEqual(validate(input), { wifi: { ssid: "Heim", password: "pw" } });
+  // SSID bleibt, wie sie ist: Leerzeichen am Rand können zum Namen gehören.
+  const input = { wifi: { ssid: " Heim ", password: "geheim123" }, server: { url: "https://s.de", apiKey: "k" } };
+  assert.deepEqual(validate(input), { wifi: { ssid: " Heim ", password: "geheim123" } });
   assert.throws(() => validate({ ...input, wifi: { ssid: " " } }), invalid);
+  assert.throws(() => validate({ wifi: { ssid: "Heim", password: "kurz" } }), invalid);
+  assert.throws(() => validate({ wifi: { ssid: "Heim", password: "x".repeat(65) } }), invalid);
+  assert.deepEqual(validate({ wifi: { ssid: "Offen", password: "" } }), { wifi: { ssid: "Offen", password: "" } });
 });
 
 test("Einrichtung nur mit WLAN; WLAN ändern behält die Zugänge", async t => {
@@ -37,9 +41,9 @@ test("Einrichtung nur mit WLAN; WLAN ändern behält die Zugänge", async t => {
   const config = { wifi: null, server, admin: { salt: "s", hash: "h" }, slideshowAfterMin: 1, offAfterMin: 2 };
   const frame = createFrame({ system, config, saveConfig: () => {}, hasImages: () => false });
   await frame.boot();
-  await frame.submit({ wifi: { ssid: "Heim", password: "pw" } });
+  await frame.submit({ wifi: { ssid: "Heim", password: "geheim123" } });
   assert.equal(frame.snapshot().setup, SETUP.READY);
-  assert.deepEqual(config.wifi, { ssid: "Heim", password: "pw" });
+  assert.deepEqual(config.wifi, { ssid: "Heim", password: "geheim123" });
   // Passwort vergessen: zurück nach SETUP_ADMIN mit neuem Einmal-Code, Zugänge bleiben.
   frame.resetAdmin();
   assert.equal(config.admin, null);
@@ -52,8 +56,15 @@ test("Einrichtung nur mit WLAN; WLAN ändern behält die Zugänge", async t => {
   await frame.reset({ keepAdmin: true });
   assert.equal(config.wifi, null);
   assert.equal(config.server, server);
+  // „Altes WLAN“ am Display holt das vorige WLAN zurück; Werkseinstellung vergisst es.
+  assert.equal(frame.snapshot().restorable, true);
+  await frame.restoreWifi();
+  assert.equal(frame.snapshot().setup, SETUP.READY);
+  assert.deepEqual(config.wifi, { ssid: "Heim", password: "geheim123" });
   await frame.reset();
   assert.equal(config.server, null);
+  assert.equal(frame.snapshot().restorable, false);
+  assert.throws(() => frame.restoreWifi(), invalid);
 });
 
 test("Einrichtung: Internet erst kurz nach dem Verbinden erreichbar → trotzdem fertig", async t => {
@@ -73,13 +84,13 @@ test("Einrichtung: Internet erst kurz nach dem Verbinden erreichbar → trotzdem
   const config = { wifi: null, server: null, admin: { salt: "s", hash: "h" }, slideshowAfterMin: 1, offAfterMin: 2 };
   const frame = createFrame({ system, config, saveConfig: () => {}, hasImages: () => false });
   await frame.boot();
-  const done = frame.submit({ wifi: { ssid: "Heim", password: "pw" } });
+  const done = frame.submit({ wifi: { ssid: "Heim", password: "geheim123" } });
   for (let i = 0; i < 5; i++) {
     await new Promise(setImmediate);
     t.mock.timers.tick(2000);
   }
   await done;
-  assert.deepEqual(config.wifi, { ssid: "Heim", password: "pw" });
+  assert.deepEqual(config.wifi, { ssid: "Heim", password: "geheim123" });
   assert.equal(frame.snapshot().error, null);
 });
 
@@ -107,7 +118,7 @@ test("Radar: Fristen ruhen, solange jemand da ist", async t => {
   assert.equal(frame.snapshot().rest, "AUS");
 });
 
-test("Hotspot: Fehlstart wird nach 30 s wiederholt", async t => {
+test("Hotspot: Fehlstart wird angezeigt und nach 30 s wiederholt", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(console, "error", () => {});
   let attempts = 0;
@@ -123,7 +134,8 @@ test("Hotspot: Fehlstart wird nach 30 s wiederholt", async t => {
   };
   const frame = createFrame({ system, config: { wifi: null, server: null }, saveConfig: () => {}, hasImages: () => false });
   await frame.boot();
-  assert.equal(frame.snapshot().setup, null);
+  assert.equal(frame.snapshot().setup, SETUP.HOTSPOT);
+  assert.equal(frame.snapshot().error.code, "HOTSPOT_FAILED");
   t.mock.timers.tick(30 * 1000);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(attempts, 2);
@@ -155,6 +167,8 @@ test("Nachtruhe: Radar weckt das Display nicht, Fristen laufen trotz Präsenz", 
   const config = { wifi: { ssid: "x" }, slideshowAfterMin: 1, offAfterMin: 2, night: { from: h, to: (h + 1) % 24 } };
   const frame = createFrame({ system, config, saveConfig: () => {}, hasImages: () => false });
   await frame.boot();
+  // Start in der Nachtruhe: Display gleich aus, nicht erst nach der Frist.
+  assert.equal(frame.snapshot().rest, "AUS");
   system.events.emit("presence", true);
   t.mock.timers.tick(60 * 1000);
   assert.equal(frame.snapshot().rest, "AUS");

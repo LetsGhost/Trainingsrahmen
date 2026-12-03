@@ -37,9 +37,13 @@ function validateAthletept(input) {
 // Eingaben aus dem Portal prüfen und säubern. Das Portal fragt nur das WLAN ab;
 // die Zugänge für die Trainingsdaten kommen danach im Admin-Bereich.
 function validate({ wifi } = {}) {
-  const ssid = String(wifi?.ssid ?? "").trim();
-  if (!ssid) throw new FrameError("INVALID", "WLAN fehlt");
-  return { wifi: { ssid, password: String(wifi.password ?? "") } };
+  // Nicht trimmen: Leerzeichen am Rand gehören zum Namen, sonst findet nmcli das Netz nicht.
+  const ssid = String(wifi?.ssid ?? "");
+  if (!ssid.trim()) throw new FrameError("INVALID", "WLAN fehlt");
+  const password = String(wifi.password ?? "");
+  // WPA2: 8–63 Zeichen oder 64 Hex-Zeichen. Sonst scheitert es erst nach dem Schließen des Hotspots.
+  if (password && (password.length < 8 || password.length > 64)) throw new FrameError("INVALID", "WLAN-Passwort muss 8 bis 63 Zeichen haben");
+  return { wifi: { ssid, password } };
 }
 
 // Liegt die Stunde von now in der Nachtruhe { from, to }? from > to geht über Mitternacht.
@@ -65,6 +69,9 @@ function createFrame({ system, config, saveConfig, hasImages }) {
   let retryTimer = null;
   let checkTimer = null;
   let checking = false;
+  // WLAN vor „WLAN ändern“, für „Altes WLAN“ am Display. Nie in config oder Snapshot.
+  // shortcut: weg nach Daemon-Neustart, dann hilft nur die Einrichtung über das Portal.
+  let previousWifi = null;
 
   // operating: Ruhe-Fristen laufen. connected: WLAN ist eingerichtet, die Verbindung wird überwacht.
   const operating = () => s.setup === SETUP.READY || s.setup === SETUP.OFFLINE;
@@ -76,7 +83,8 @@ function createFrame({ system, config, saveConfig, hasImages }) {
     return {
       ...s,
       portalUrl: connected() ? null : system.portalUrl(),
-      adminUrl: s.setup === SETUP.ADMIN ? system.adminUrl() : null,
+      adminUrl: connected() ? system.adminUrl() : null,
+      restorable: !connected() && Boolean(previousWifi),
       deadlines: { slideshowAfterMin: config.slideshowAfterMin, offAfterMin: config.offAfterMin },
       display: config.display,
       sensor: config.sensor,
@@ -166,6 +174,11 @@ function createFrame({ system, config, saveConfig, hasImages }) {
       // Sonst bliebe der Rahmen ohne Hotspot stehen, bis jemand den Strom zieht.
       console.error(err);
       retryTimer = setTimeout(() => openHotspot(error), HOTSPOT_RETRY_MS);
+      // Sonst stünde am Display nichts (oder noch der alte Zustand), und niemand wüsste, was los ist.
+      setSetup(SETUP.HOTSPOT, {
+        hotspot: null, connecting: false,
+        error: { code: "HOTSPOT_FAILED", message: "Das WLAN des Rahmens startet nicht. Neuer Versuch alle 30 s." }
+      });
       return;
     }
     setSetup(SETUP.HOTSPOT, { hotspot, error, connecting: false });
@@ -173,7 +186,8 @@ function createFrame({ system, config, saveConfig, hasImages }) {
 
   // Das Handy hat das Portal geöffnet (meldet der Captive-Portal-Handler).
   function portalOpened() {
-    if (s.setup === SETUP.HOTSPOT) setSetup(SETUP.ACCOUNT, { error: null });
+    // Fehler bleibt: Das Portal zeigt ihn als „Letzter Versuch“.
+    if (s.setup === SETUP.HOTSPOT) setSetup(SETUP.ACCOUNT);
   }
 
   // Eingaben aus dem Portal. Scheitert etwas, kommt der Hotspot nach 30 s mit der Fehlermeldung zurück.
@@ -218,16 +232,23 @@ function createFrame({ system, config, saveConfig, hasImages }) {
     try {
       s.cpuTemp = await system.readCpuTemp();
       let online = await system.checkInternet();
+      // Grund fürs Offline (z. B. WLAN nicht gefunden) fürs Display, nicht nur „Kein Internet“.
+      let lost = null;
       if (!online && config.wifi) {
         try {
           await system.connectWifi(config.wifi);
           online = await system.checkInternet();
-        } catch {}
+        } catch (err) {
+          lost = toError(err);
+        }
       }
       if (!connected()) return;
-      if (!online && s.setup !== SETUP.OFFLINE) setSetup(SETUP.OFFLINE, { error: NO_INTERNET });
+      if (!online && s.setup !== SETUP.OFFLINE) setSetup(SETUP.OFFLINE, { error: lost ?? NO_INTERNET });
       else if (online && s.setup === SETUP.OFFLINE) setSetup(onlineState(), { error: null });
-      else changed();
+      else {
+        if (!online) s.error = lost ?? NO_INTERNET;
+        changed();
+      }
     } finally {
       checking = false;
     }
@@ -243,16 +264,25 @@ function createFrame({ system, config, saveConfig, hasImages }) {
     } catch (err) {
       setSetup(SETUP.OFFLINE, { connecting: false, error: toError(err) });
     }
+    // Start in der Nachtruhe (Stromausfall, Update): nicht bis zur ersten Frist leuchten. Touch weckt wie sonst.
+    if (night && operating() && setRest(REST.OFF)) changed();
   }
 
   // Zurück in die Einrichtung: WLAN vergessen, Hotspot auf.
   // keepAdmin: aus dem Admin-Bereich („WLAN ändern“) bleiben Passwort und alle Zugänge erhalten (die stehen nur im
   // Admin, nicht im Portal); Werkseinstellung löscht sie.
   async function reset({ keepAdmin = false } = {}) {
+    previousWifi = keepAdmin ? config.wifi ?? previousWifi : null;
     config.wifi = null;
     if (!keepAdmin) Object.assign(config, { admin: null, server: null, athletept: null, garmin: null });
     saveConfig(config);
     await openHotspot();
+  }
+
+  // „Altes WLAN“ am Display: zurück zum WLAN von vor „WLAN ändern“. Wirft sofort, damit das Display den Fehler sieht.
+  function restoreWifi() {
+    if (!previousWifi) throw new FrameError("INVALID", "Kein altes WLAN gespeichert");
+    return submit({ wifi: previousWifi });
   }
 
   function setDeadlines({ slideshowAfterMin, offAfterMin }) {
@@ -304,7 +334,7 @@ function createFrame({ system, config, saveConfig, hasImages }) {
   setInterval(checkNight, MIN).unref?.();
 
   return {
-    boot, snapshot, activity, portalOpened, submit, adminCompleted, resetAdmin, reset, check, force, setDeadlines, setNight, changed,
+    boot, snapshot, activity, portalOpened, submit, adminCompleted, resetAdmin, reset, restoreWifi, check, force, setDeadlines, setNight, changed,
     adminCode: () => s.adminCode,
     on: emitter.on.bind(emitter)
   };

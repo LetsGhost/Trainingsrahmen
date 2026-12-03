@@ -41,7 +41,7 @@ paths:
         "200":
           description: |
             Gültiges JSON mit einem Array `trainingsweek`. Fehlt es, zählt der Abruf als
-            fehlgeschlagen („Antwort enthält keinen Wochenplan“).
+            fehlgeschlagen („Sport-Analytics: Antwort enthält keinen Wochenplan – Adresse im Admin-Bereich prüfen“).
           content:
             application/json:
               schema:
@@ -93,11 +93,13 @@ paths:
                   value:
                     trainingsweek: []
         "401":
-          description: Key ungültig. Der Rahmen zeigt „Server lehnt den API-Key ab“ (403 genauso).
+          description: Key ungültig. Der Rahmen zeigt „Sport-Analytics: API-Key abgelehnt – im Admin-Bereich unter Dienste neu eintragen“ (403 genauso).
         "403":
           description: Wie 401.
         default:
-          description: Jeder andere Status gilt als Serverfehler („Server antwortet mit <Status>“).
+          description: >-
+            429 und 5xx gelten als vorübergehend („Server überlastet oder gestört (<Status>), löst sich meist von selbst“),
+            jeder andere Status als Fehler der Adresse („Server antwortet mit <Status> – Adresse im Admin-Bereich prüfen“).
 components:
   securitySchemes:
     apiKey:
