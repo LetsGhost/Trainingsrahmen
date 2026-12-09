@@ -68,14 +68,16 @@ test("Admin: Einmal-Code, Sperre nach 5 Fehlversuchen, Sitzung, Teil-Einstellung
   assert.equal((await post("/api/frame/settings", { night: { from: 5, to: 5 } })).status, 400);
   assert.equal((await post("/api/frame/settings", { night: { from: 1, to: 5 } })).status, 200);
   assert.deepEqual(stored().night, { from: 1, to: 5 });
-  // Radar ignorieren: nur 0–24 als ganzer Tag; aus dem Admin nur als Schalter, aus heißt 22–7.
-  assert.equal((await post("/api/frame/settings", { night: { from: 5, to: 24 } })).status, 400);
-  assert.equal((await post("/api/frame/settings", { night: { from: 0, to: 24 } })).status, 200);
+  // Radar ignorieren: eigener Schalter am Rahmen und im Admin, die Nachtruhe bleibt dabei unberührt.
+  assert.equal((await post("/api/frame/settings", { night: { from: 0, to: 24 } })).status, 400);
+  assert.equal((await post("/api/frame/settings", { radarOff: "ja" })).status, 400);
+  assert.equal((await post("/api/frame/settings", { radarOff: true })).status, 200);
+  assert.equal(stored().radarOff, true);
   assert.equal((await post("/api/admin/settings", { radarOff: false }, cookie)).status, 200);
-  assert.deepEqual(stored().night, { from: 22, to: 7 });
+  assert.equal(stored().radarOff, false);
   const radarOff = await post("/api/admin/settings", { radarOff: true }, cookie);
   assert.equal((await radarOff.json()).radarOff, true);
-  assert.deepEqual(stored().night, { from: 0, to: 24 });
+  assert.deepEqual(stored().night, { from: 1, to: 5 });
   assert.equal((await post("/api/admin/wake", {}, cookie)).status, 200);
   const status = await (await fetch(url("/api/admin/status"), { headers: { Cookie: cookie } })).json();
   assert.equal(status.throttled, null, "Mock kennt keine Unterspannung");

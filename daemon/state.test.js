@@ -179,3 +179,27 @@ test("Nachtruhe: Radar weckt das Display nicht, Fristen laufen trotz Präsenz", 
   frame.setNight({ from: null, to: 7 });
   assert.equal(frame.snapshot().rest, "AKTIV");
 });
+
+test("Radar aus: Präsenz zählt nicht, Display bleibt beim Start an; wieder an weckt", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const system = {
+    events: new EventEmitter(),
+    connectWifi: async () => { throw new Error("kein WLAN"); },
+    checkInternet: async () => false,
+    readCpuTemp: async () => null,
+    setBacklight: () => {},
+    portalUrl: () => null,
+    adminUrl: () => null,
+    status: () => ({})
+  };
+  const config = { wifi: { ssid: "x" }, slideshowAfterMin: 1, offAfterMin: 2, night: { from: null, to: 7 }, radarOff: true };
+  const frame = createFrame({ system, config, saveConfig: () => {}, hasImages: () => false });
+  await frame.boot();
+  assert.equal(frame.snapshot().rest, "AKTIV");
+  system.events.emit("presence", true);
+  t.mock.timers.tick(60 * 1000);
+  assert.equal(frame.snapshot().rest, "AUS");
+  frame.setRadarOff(false);
+  assert.equal(frame.snapshot().rest, "AKTIV");
+  assert.equal(frame.snapshot().radarOff, false);
+});

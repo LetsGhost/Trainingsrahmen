@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { FrameError } = require("./errors");
-const { writeAtomic, DEFAULTS } = require("./config");
+const { writeAtomic } = require("./config");
 const { SETUP, validateAthletept } = require("./state");
 const { validateSensor } = require("./system/ld2410");
 
@@ -127,7 +127,7 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       location: config.location,
       display: config.display,
       deadlines: { slideshowAfterMin: config.slideshowAfterMin, offAfterMin: config.offAfterMin },
-      radarOff: config.night.from === 0 && config.night.to === 24
+      radarOff: config.radarOff
     };
   }
 
@@ -190,10 +190,12 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
     if (input.night) {
       const { from, to } = { ...config.night, ...input.night };
       const hour = h => Number.isInteger(h) && h >= 0 && h <= 23;
-      // 0–24 Uhr: Radar ganz ignorieren (sieht er ständig jemanden), nur Berührung weckt.
-      const allDay = from === 0 && to === 24;
-      if (!allDay && (!(from === null || hour(from)) || !hour(to) || from === to)) throw new FrameError("INVALID", "Nachtruhe ungültig");
+      if (!(from === null || hour(from)) || !hour(to) || from === to) throw new FrameError("INVALID", "Nachtruhe ungültig");
       next.night = { from, to };
+    }
+    if (input.radarOff !== undefined) {
+      if (typeof input.radarOff !== "boolean") throw new FrameError("INVALID", "Radar an/aus ungültig");
+      next.radarOff = input.radarOff;
     }
     // Erst in den Sensor schreiben; antwortet er nicht, bleibt alles beim Alten.
     if (input.sensor) {
@@ -212,6 +214,7 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
     if (next.deadlines) frame.setDeadlines(next.deadlines);
     if (next.sensor) config.sensor = next.sensor;
     if (next.night) frame.setNight(next.night);
+    if ("radarOff" in next) frame.setRadarOff(next.radarOff);
     saveConfig(config);
     if (garminChanged) sync.forget("garmin");
     if ("server" in next || "athletept" in next) sync.syncPlan();
@@ -353,10 +356,9 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
 
     if (action === "settings" && method === "GET") http.sendJson(res, 200, settings());
     else if (action === "settings" && method === "POST") respond(res, async () => {
-      // Sensor und Nachtruhe stellt nur der Rahmen selbst ein (FRAME_ACTIONS in server.js). Ausnahme „Radar ignorieren“,
-      // damit ein Rahmen, der ständig jemanden sieht, auch aus der Ferne zur Ruhe kommt; aus heißt zurück auf 22–7 Uhr.
-      const { sensor, night, radarOff, ...rest } = await http.readJson(req);
-      if (typeof radarOff === "boolean") rest.night = radarOff ? { from: 0, to: 24 } : { ...DEFAULTS.night };
+      // Sensor und Nachtruhe stellt nur der Rahmen selbst ein (FRAME_ACTIONS in server.js). Ausnahme „Radar ignorieren“
+      // (radarOff), damit ein Rahmen, der ständig jemanden sieht, auch aus der Ferne zur Ruhe kommt.
+      const { sensor, night, ...rest } = await http.readJson(req);
       return updateSettings(rest);
     });
     else if (action === "status" && method === "GET") http.sendJson(res, 200, status());

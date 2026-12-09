@@ -291,6 +291,10 @@
 :root[data-skin="sport"] .st-hint { margin: 0; padding-left: 4px; }
 
 /* Anzeige (S6) */
+:root[data-skin="sport"] .st-switch i { border: 0; border-radius: 16px; padding: 6px; background: var(--bg); }
+:root[data-skin="sport"] .st-switch i::after { border-radius: 50%; }
+:root[data-skin="sport"] .st-switch[aria-pressed="true"] i { background: var(--ink); }
+:root[data-skin="sport"] .st-switch[aria-pressed="true"] i::after { background: var(--on-ink); }
 :root[data-skin="sport"] .st-seg { gap: 4px; padding: 4px; border: 0; border-radius: 24px; background: var(--paper); }
 :root[data-skin="sport"] .frame .st-seg button { height: 40px; border-radius: 20px; letter-spacing: 0; }
 :root[data-skin="sport"] .frame .st-seg button + button { border: 0; }

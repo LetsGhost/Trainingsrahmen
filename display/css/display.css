@@ -524,6 +524,12 @@ body {
 .st-fact span:first-child { font-size: 13px; font-weight: 600; color: var(--muted); }
 .st-fact span:last-child { font-size: 14px; font-weight: 700; }
 .st-holds { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.st-live-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.frame .st-switch { display: flex; align-items: center; gap: 10px; height: 44px; flex-shrink: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; }
+.st-switch i { display: flex; width: 56px; height: 32px; padding: 4px; border: 2px solid var(--ink); box-sizing: border-box; }
+.st-switch i::after { content: ""; width: 20px; height: 20px; background: var(--muted); transition: transform 0.2s; }
+.st-switch[aria-pressed="true"] i { background: var(--accent-ink); border-color: var(--accent-ink); }
+.st-switch[aria-pressed="true"] i::after { background: var(--bg); transform: translateX(24px); }
 .st-live { display: flex; align-items: center; gap: 14px; height: 52px; margin-top: 4px; }
 .st-live .st-dot { width: 14px; height: 14px; background: none; box-shadow: inset 0 0 0 2px var(--muted); }
 .st-live .st-dot.on { background: var(--ok); box-shadow: none; }

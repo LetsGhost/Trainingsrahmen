@@ -223,7 +223,8 @@ function drawScreen(d, screen) {
     frame.innerHTML = renderSettings({
       d, tab: state.settingsTab, daemon: state.daemon, sync: state.sync, app: state.app, syncing: state.syncing, notice: state.notice,
       settings: settings(), deadlines: state.daemon?.deadlines ?? { slideshowAfterMin: 5, offAfterMin: 30 },
-      sensor: sensorSettings(), sensorLive: state.sensorLive, night: nightSettings()
+      sensor: sensorSettings(), sensorLive: state.sensorLive, night: nightSettings(),
+      radarOff: Boolean(state.daemon?.radarOff)
     });
   }
   else if (screen === "slideshow") showSlideshow(frame, d);
@@ -509,6 +510,7 @@ function settingsClick(e) {
     };
     motion.tab(frame, { box: `[data-tab="${el.dataset.tab}"]` }, apply).then(flushRender);
   } else if (el.dataset.action === "sync") syncNow();
+  else if (el.dataset.action === "radar") frameAction("settings", { radarOff: !state.daemon?.radarOff }).then(render);
   else changeSetting(el);
 }
 

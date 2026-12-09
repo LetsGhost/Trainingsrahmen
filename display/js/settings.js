@@ -143,14 +143,18 @@ export function renderSensorLive(live) {
 export const NIGHT_FROM = [null, 19, 20, 21, 22, 23, 0, 1], NIGHT_TO = [4, 5, 6, 7, 8, 9, 10];
 const clock = h => `${String(h).padStart(2, "0")}:00`;
 
-function renderSensor({ sensor, sensorLive, night }) {
+// radarOff: Signale des Sensors werden ignoriert, nur Berührung weckt; der Live-Wert läuft trotzdem weiter.
+function renderSensor({ sensor, sensorLive, night, radarOff }) {
   const { gates, sensitivity } = sensor;
   const fi = NIGHT_FROM.indexOf(night.from), ti = NIGHT_TO.indexOf(night.to);
   const off = night.from === null;
   return `
     <div class="st-card">
-      <div class="st-kicker">LIVE</div>
-      <div class="st-live" id="st-live">${renderSensorLive(sensorLive)}</div>
+      <div class="st-kicker">${radarOff ? "SENSOR AUS · NUR BERÜHRUNG WECKT" : "LIVE"}</div>
+      <div class="st-live-row">
+        <div class="st-live" id="st-live">${renderSensorLive(sensorLive)}</div>
+        <button type="button" class="st-switch" data-action="radar" aria-pressed="${!radarOff}">${radarOff ? "Aus" : "An"}<i></i></button>
+      </div>
     </div>
     <div class="st-rule tight"></div>
     <div class="st-card">

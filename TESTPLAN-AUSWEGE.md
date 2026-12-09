@@ -92,7 +92,7 @@ Vorher Stand merken: `git rev-parse HEAD`.
 
 - [ ] Admin → System zeigt „Stromversorgung: OK“; mit schwachem Netzteil/langem Kabel „Zu schwach – Original-Netzteil verwenden“. Pfad `get_throttled` existiert auf dem 3B+.
 - [ ] Admin „Display aufwecken“ schaltet ein Display im AUS an.
-- [ ] Admin „Radar ignorieren“ an: Display geht trotz Person vor dem Rahmen aus, Touch weckt. Am Rahmen zeigt die Nachtruhe 00:00–24:00; „Bis“ hochstellen bringt sie zurück in die Liste. Schalter aus → 22–7 Uhr.
+- [ ] Admin „Radar ignorieren“ an (oder am Rahmen Einstellungen · Sensor, Schalter auf „Aus“): Display geht trotz Person vor dem Rahmen aus, Touch weckt; beide Schalter zeigen denselben Stand, die Nachtruhe bleibt unverändert. Schalter wieder an → wer davor steht, weckt das Display.
 - [ ] Neustart in der Nachtruhe: Display bleibt nach dem Boot aus, Touch weckt.
 - [ ] Watchdog (nur wenn gewollt, Rahmen startet hart neu): `echo c | sudo tee /proc/sysrq-trigger` → Neustart binnen ~15 s.
 

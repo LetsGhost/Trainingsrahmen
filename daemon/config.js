@@ -28,6 +28,8 @@ const DEFAULTS = {
   sensor: { gates: 6, sensitivity: "mid" },
   // Nachtruhe: von from bis to Uhr (volle Stunden) zählt der Radar nicht, nur Touch weckt; from: null = aus.
   night: { from: 22, to: 7 },
+  // Radar abgeschaltet: seine Signale zählen gar nicht, nur Touch weckt.
+  radarOff: false,
   // Update-Knopf: von diesem Remote und Branch wird gezogen.
   update: { remote: "origin", branch: "production" }
 };
@@ -40,6 +42,8 @@ function parse(file) {
     display: { ...DEFAULTS.display, ...saved.display },
     sensor: { ...DEFAULTS.sensor, ...saved.sensor },
     night: { ...DEFAULTS.night, ...saved.night },
+    // Früher hieß „Radar ignorieren“ Nachtruhe 0–24 Uhr.
+    ...(saved.night?.from === 0 && saved.night?.to === 24 && { radarOff: true, night: { ...DEFAULTS.night } }),
     // Update-Quelle ist fest, alte gespeicherte Werte (z. B. master) zählen nicht.
     update: { ...DEFAULTS.update }
   };

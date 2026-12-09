@@ -62,9 +62,11 @@ function createFrame({ system, config, saveConfig, hasImages }) {
     adminCode: null
   };
   let restTimers = [];
-  // radar: Pegel des Sensors. In der Nachtruhe zählt er nicht, damit das Display im Schlaf nicht angeht.
+  // radar: Pegel des Sensors. In der Nachtruhe zählt er nicht, damit das Display im Schlaf nicht angeht,
+  // und auch nicht, solange er in den Einstellungen abgeschaltet ist (radarOff); night steht für beides.
   let radar = false;
-  let night = isNight(config.night);
+  const radarIgnored = () => isNight(config.night) || config.radarOff;
+  let night = radarIgnored();
   const present = () => radar && !night;
   let retryTimer = null;
   let checkTimer = null;
@@ -89,6 +91,7 @@ function createFrame({ system, config, saveConfig, hasImages }) {
       display: config.display,
       sensor: config.sensor,
       night: config.night,
+      radarOff: config.radarOff,
       system: system.status()
     };
   }
@@ -269,7 +272,7 @@ function createFrame({ system, config, saveConfig, hasImages }) {
       setSetup(SETUP.OFFLINE, { connecting: false, error: toError(err) });
     }
     // Start in der Nachtruhe (Stromausfall, Update): nicht bis zur ersten Frist leuchten. Touch weckt wie sonst.
-    if (night && operating() && setRest(REST.OFF)) changed();
+    if (isNight(config.night) && operating() && setRest(REST.OFF)) changed();
   }
 
   // Zurück in die Einrichtung: WLAN vergessen, Hotspot auf.
@@ -299,7 +302,7 @@ function createFrame({ system, config, saveConfig, hasImages }) {
   // Ende: wer dann da ist, weckt das Display wie sonst auch.
   function checkNight() {
     const was = night;
-    night = isNight(config.night);
+    night = radarIgnored();
     if (night === was || !operating()) return;
     // Ohne Präsenz laufen die Fristen schon; neu starten würde das Ausschalten nur verschieben.
     if (night && radar) scheduleRest();
@@ -308,6 +311,13 @@ function createFrame({ system, config, saveConfig, hasImages }) {
 
   function setNight(next) {
     config.night = next;
+    checkNight();
+    changed();
+  }
+
+  // Radar abgeschaltet: wirkt wie Nachtruhe rund um die Uhr, nur geht das Display beim Start nicht aus.
+  function setRadarOff(off) {
+    config.radarOff = off;
     checkNight();
     changed();
   }
@@ -338,7 +348,7 @@ function createFrame({ system, config, saveConfig, hasImages }) {
   setInterval(checkNight, MIN).unref?.();
 
   return {
-    boot, snapshot, activity, portalOpened, submit, adminCompleted, resetAdmin, reset, restoreWifi, check, force, setDeadlines, setNight, changed,
+    boot, snapshot, activity, portalOpened, submit, adminCompleted, resetAdmin, reset, restoreWifi, check, force, setDeadlines, setNight, setRadarOff, changed,
     adminCode: () => s.adminCode,
     on: emitter.on.bind(emitter)
   };

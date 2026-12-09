@@ -296,7 +296,7 @@ function renderDisplay() {
       <div class="row"><button class="secondary">Speichern</button><div class="msg" id="rest-msg"></div></div>
     </form>
     <div class="list soft">
-      ${switchRow("radarOff", "Radar ignorieren", "Nur Berührung weckt – falls das Display nie ausgeht. Aus: Nachtruhe wieder 22–7 Uhr", s.radarOff)}
+      ${switchRow("radarOff", "Radar ignorieren", "Sensor-Signale werden ignoriert, nur Berührung weckt – falls das Display nie ausgeht", s.radarOff)}
     </div>
     <div class="msg" id="radar-msg"></div>`;
 
