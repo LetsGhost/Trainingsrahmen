@@ -516,7 +516,10 @@ frame.addEventListener("click", e => {
   if (motion.busy()) return;
   if (frame.dataset.screen === "settings") return settingsClick(e);
   const session = e.target.closest("[data-session]");
-  if (frame.dataset.screen === "day" && session) return openDay(state.openDay, Number(session.dataset.session));
+  if (frame.dataset.screen === "day" && session) {
+    const box = `[data-session="${session.dataset.session}"]`;
+    return motion.tab(frame, { box, body: ".dv-main, .sd-main" }, () => openDay(state.openDay, Number(session.dataset.session))).then(flushRender);
+  }
   if (["day", "recovery", "weather"].includes(frame.dataset.screen)) return closeDay();
   if (frame.dataset.screen !== "plan") return;
   const day = e.target.closest("[data-day]");

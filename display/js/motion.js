@@ -188,12 +188,14 @@ export async function sheetDown(frame, _src, apply) {
   ]));
 }
 
-// Einstellungen, Tabwechsel: wie open(), nur wächst die Fläche aus dem angetippten Tab in den Inhaltsbereich.
-// Kein swap(): der Screen bleibt "settings".
+// Einstellungen, Tabwechsel: wie open(), nur wächst die Fläche aus dem angetippten Tab in den Inhaltsbereich (src.body).
+// Auch für den Wechsel der Einheit in der Tagesansicht. Kein swap(): der Screen bleibt derselbe.
+// Die Quelle wird vorher gemessen, die angetippte Einheit gibt es danach nicht mehr.
 export async function tab(frame, src, apply) {
+  const btn = frame.querySelector(src.box), from = btn && rel(frame, btn);
   const old = ghost(frame, 1);
   apply();
-  const btn = frame.querySelector(src.box), body = frame.querySelector(".st-body");
+  const body = frame.querySelector(src.body ?? ".st-body");
   if (!btn || !body) return old.remove();
   const bg = getComputedStyle(frame).backgroundColor;
   const base = surface(0, bg), morph = surface(2, bg);
@@ -201,7 +203,7 @@ export async function tab(frame, src, apply) {
   frame.style.background = "transparent";
   // Ganzer Inhaltsbereich statt einzelner Karten: im Modern-Design sind .st-card display: contents, da wirkt opacity nicht.
   await run(frame, [base, old, morph], () => Promise.all([
-    anim(morph, [{ transform: rectTransform(rel(frame, btn)) }, { transform: rectTransform(rel(frame, body)) }], 300, EASE_OUT),
+    anim(morph, [{ transform: rectTransform(from) }, { transform: rectTransform(rel(frame, body)) }], 300, EASE_OUT),
     anim(old, [{ opacity: 1 }, { opacity: 0 }], 160, EASE),
     anim(body, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 220, EASE_OUT, 140)
   ]));
