@@ -207,6 +207,7 @@ function uptime(bootAt, d) {
 function renderSystem({ d, daemon, app }) {
   const rows = [
     ["Software", app?.commit ? app.commit.slice(0, 7) + (app.demo ? " · Demo" : "") : "–"],
+    ["IP-Adresse", daemon?.system?.ip ?? "–"],
     ["Läuft seit", app?.bootAt ? uptime(app.bootAt, d) : "–"],
     ["CPU", daemon?.cpuTemp != null ? `${Math.round(daemon.cpuTemp)} °C` : "–"]
   ];
