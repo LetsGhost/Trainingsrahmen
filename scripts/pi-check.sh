@@ -75,6 +75,9 @@ for unit in trainingsrahmen trainingsrahmen-kiosk; do
 done
 [ "$(systemctl show trainingsrahmen-hotspot -p Restart --value)" = "on-failure" ] \
   && ok "Hotspot-Unit mit Restart=on-failure" || bad "Hotspot-Unit ohne Restart=on-failure (install-services.sh ausführen)"
+[ -f "$DIR/data/units-pending" ] \
+  && bad "Update $(cat "$DIR/data/units-pending") brachte neue Units/Regeln, nicht installiert (sudo ohne Passwort fehlt): ./scripts/install-services.sh" \
+  || ok "Units und Regeln aktuell"
 
 head_ "Daemon"
 health=$(curl -s -m 5 "$BASE/health")

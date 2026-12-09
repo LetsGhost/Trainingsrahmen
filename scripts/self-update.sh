@@ -96,8 +96,15 @@ fi
 
 # Geänderte systemd-Units und Regeln mitnehmen; scheitert das (z. B. sudo), läuft das Update trotzdem weiter.
 # Nur unter systemd (INVOCATION_ID), nie beim Test-Klon in der Entwicklung.
-if [ -n "${INVOCATION_ID:-}" ]; then
-  bash scripts/install-services.sh --no-start || echo "Units nicht aktualisiert" >&2
+# Brachte das Update neue Units oder Regeln, bleibt data/units-pending als Hinweis für den Entwickler liegen
+# (pi-check.sh meldet ihn); den Nutzer geht das nichts an. install-services.sh räumt ihn nach Erfolg weg.
+if [ -n "${INVOCATION_ID:-}" ] && ! bash scripts/install-services.sh --no-start; then
+  if git diff --quiet "$OLD" "$NEW" -- scripts/systemd scripts/system; then
+    echo "Units nicht aktualisiert (unverändert)" >&2
+  else
+    echo "WARNUNG: Units/Regeln geändert, aber nicht installiert (sudo ohne Passwort fehlt?). Per SSH: ./scripts/install-services.sh" >&2
+    echo "${NEW:0:7}" > "$APP_DIR/data/units-pending"
+  fi
 fi
 
 status running "Starte neu"

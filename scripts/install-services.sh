@@ -47,6 +47,8 @@ sudo systemctl restart systemd-journald
 sudo systemctl daemon-reload
 # Autostart beim Booten (macht nichts, wenn schon aktiviert). Die Update-Unit startet nur per Knopf, die Rettung nur bei Fehlern.
 sudo systemctl enable trainingsrahmen.service trainingsrahmen-kiosk.service trainingsrahmen-touch.service
+# Hinweis aus self-update.sh erledigt.
+rm -f "$DIR/data/units-pending"
 
 if [ "$START" -eq 0 ]; then
   echo "Installiert. Startet beim nächsten Booten."
