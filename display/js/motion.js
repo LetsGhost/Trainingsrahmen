@@ -188,14 +188,12 @@ export async function sheetDown(frame, _src, apply) {
   ]));
 }
 
-// Einstellungen, Tabwechsel: wie open(), nur wächst die Fläche aus dem angetippten Tab in den Inhaltsbereich (src.body).
-// Auch für den Wechsel der Einheit in der Tagesansicht. Kein swap(): der Screen bleibt derselbe.
-// Die Quelle wird vorher gemessen, die angetippte Einheit gibt es danach nicht mehr.
+// Einstellungen, Tabwechsel: wie open(), nur wächst die Fläche aus dem angetippten Tab in den Inhaltsbereich.
+// Kein swap(): der Screen bleibt "settings".
 export async function tab(frame, src, apply) {
-  const btn = frame.querySelector(src.box), from = btn && rel(frame, btn);
   const old = ghost(frame, 1);
   apply();
-  const body = frame.querySelector(src.body ?? ".st-body");
+  const btn = frame.querySelector(src.box), body = frame.querySelector(".st-body");
   if (!btn || !body) return old.remove();
   const bg = getComputedStyle(frame).backgroundColor;
   const base = surface(0, bg), morph = surface(2, bg);
@@ -203,10 +201,43 @@ export async function tab(frame, src, apply) {
   frame.style.background = "transparent";
   // Ganzer Inhaltsbereich statt einzelner Karten: im Modern-Design sind .st-card display: contents, da wirkt opacity nicht.
   await run(frame, [base, old, morph], () => Promise.all([
-    anim(morph, [{ transform: rectTransform(from) }, { transform: rectTransform(rel(frame, body)) }], 300, EASE_OUT),
+    anim(morph, [{ transform: rectTransform(rel(frame, btn)) }, { transform: rectTransform(rel(frame, body)) }], 300, EASE_OUT),
     anim(old, [{ opacity: 1 }, { opacity: 0 }], 160, EASE),
     anim(body, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 220, EASE_OUT, 140)
   ]));
+}
+
+// Tagesansicht, Wechsel der Einheit: die angetippte Einheit und die große tauschen die Plätze.
+// src: { hero, from, to }; hero ist der Selektor der großen Einheit, from die angetippte, to die bisher große.
+// Jede Box fliegt alt und neu zugleich an den Platz der anderen und blendet dabei über; der Rest der Spalte blendet über.
+export async function swapSession(frame, src, apply) {
+  const pill = i => `[data-session="${i}"]`, MAIN = ".dv-main, .sd-main";
+  const old = ghost(frame, 1);
+  apply();
+  const oldMovers = [old.querySelector(src.hero), old.querySelector(pill(src.from))];
+  const newMovers = [frame.querySelector(pill(src.to)), frame.querySelector(src.hero)];
+  if (![...oldMovers, ...newMovers].every(Boolean)) return old.remove();
+  const a = oldMovers.map(e => rel(frame, e)), b = newMovers.map(e => rel(frame, e));
+  // Box-Transform von Rechteck r auf Rechteck t (Ursprung oben links).
+  const to = (r, t) => `translate(${t.x - r.x}px, ${t.y - r.y}px) scale(${t.w / r.w}, ${t.h / r.h})`;
+  frame.style.zIndex = 3;
+  frame.style.background = "transparent";
+  [...oldMovers, ...newMovers].forEach(e => (e.style.transformOrigin = "0 0"));
+  await run(frame, [old], () => Promise.all([
+    ...oldMovers.map((e, i) => anim(e, [{ transform: "none", opacity: 1 }, { transform: to(a[i], b[i]), opacity: 0 }], 360, EASE)),
+    ...newMovers.map((e, i) => anim(e, [{ transform: to(b[i], a[i]), opacity: 0 }, { transform: "none", opacity: 1 }], 360, EASE)),
+    ...others(old.querySelector(MAIN), oldMovers).map(e => anim(e, [{ opacity: 1 }, { opacity: 0 }], 160, EASE)),
+    ...others(frame.querySelector(MAIN), newMovers).map(e => anim(e, [{ opacity: 0 }, { opacity: 1 }], 220, EASE_OUT, 140))
+  ]));
+  newMovers.forEach(e => (e.style.transformOrigin = ""));
+}
+
+// Die größten Teile von root, die keine der Boxen in keep enthalten; Vorfahren der Boxen werden nicht mit ausgeblendet.
+function others(root, keep) {
+  const out = [];
+  const walk = el => [...el.children].forEach(c => keep.includes(c) || (keep.some(k => c.contains(k)) ? walk(c) : out.push(c)));
+  walk(root);
+  return out;
 }
 
 // Auto-Zurück nach 60 s und Slideshow an/aus: der neue Screen blendet langsam über den alten.
