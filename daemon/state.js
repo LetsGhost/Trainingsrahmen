@@ -158,7 +158,9 @@ function createFrame({ system, config, saveConfig, hasImages }) {
   async function connect(wifi) {
     await system.connectWifi(wifi);
     // Direkt nach dem Verbinden fehlen oft noch DNS oder Route; ein Fehlschlag allein heißt nicht „kein Internet“.
-    for (let i = 0; i < 3; i++) {
+    // ~20 s: Verbindet NetworkManager das gespeicherte WLAN nach dem Hotspot selbst, meldet connectWifi
+    // es schon als aktiv, während DHCP noch läuft (so scheiterte „Altes WLAN“ nach 3 Versuchen in 6 s).
+    for (let i = 0; i < 10; i++) {
       if (await system.checkInternet()) return;
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
@@ -205,6 +207,8 @@ function createFrame({ system, config, saveConfig, hasImages }) {
       saveConfig(config);
       setSetup(onlineState(), { connecting: false, connectingTo: null });
     } catch (err) {
+      // Ins Journal, damit „Logs senden“ den Grund zeigt, nicht nur den Hotspot, der wiederkommt.
+      console.error(`WLAN „${wifi.ssid}“: ${err.code ?? ""} ${err.message}`);
       Object.assign(s, { connecting: false, connectingTo: null, error: toError(err) });
       changed();
       retryTimer = setTimeout(() => openHotspot(s.error), HOTSPOT_RETRY_MS);
