@@ -94,6 +94,33 @@ test("Einrichtung: Internet erst kurz nach dem Verbinden erreichbar → trotzdem
   assert.equal(frame.snapshot().error, null);
 });
 
+test("Radar: Annäherung zeigt die Slideshow, erst Touch die Wochenansicht", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const system = {
+    events: new EventEmitter(),
+    connectWifi: async () => { throw new Error("kein WLAN"); },
+    checkInternet: async () => false,
+    readCpuTemp: async () => null,
+    setBacklight: () => {},
+    portalUrl: () => null,
+    adminUrl: () => null,
+    status: () => ({})
+  };
+  const config = { wifi: { ssid: "x" }, server: { url: "https://s.de" }, slideshowAfterMin: 1, offAfterMin: 2, approachSlideshow: true };
+  const frame = createFrame({ system, config, saveConfig: () => {}, hasImages: () => true });
+  await frame.boot();
+  t.mock.timers.tick(2 * 60 * 1000);
+  assert.equal(frame.snapshot().rest, "AUS");
+  system.events.emit("presence", true);
+  assert.equal(frame.snapshot().rest, "SLIDESHOW");
+  system.events.emit("presence", false);
+  assert.equal(frame.snapshot().rest, "SLIDESHOW", "Weggehen weckt nicht die Wochenansicht");
+  frame.activity();
+  assert.equal(frame.snapshot().rest, "AKTIV");
+  system.events.emit("presence", true);
+  assert.equal(frame.snapshot().rest, "AKTIV", "aktive Ansicht bleibt");
+});
+
 test("Radar: Fristen ruhen, solange jemand da ist", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const system = {

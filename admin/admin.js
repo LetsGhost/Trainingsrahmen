@@ -470,12 +470,22 @@ function renderSlides() {
       </div>
       <div class="msg" id="slides-msg"></div>
     </div>
+    <div class="list soft">
+      ${switchRow("approachSlideshow", "Slideshow bei Annäherung", "Kommt jemand näher, zeigt der Rahmen erst die Bilder; die Wochenansicht kommt mit dem ersten Tippen", state.settings.approachSlideshow)}
+    </div>
+    <div class="msg" id="approach-msg"></div>
     <div class="thumbs">${state.slides.map(name => `
       <div class="thumb">
         <img src="/api/slides/${encodeURIComponent(name)}" alt="" loading="lazy">
         <button class="secondary" data-delete="${esc(name)}">Löschen</button>
       </div>`).join("")}
     </div>`;
+
+  const approach = $('[data-switch="approachSlideshow"]');
+  approach.addEventListener("click", async () => {
+    const on = !state.settings.approachSlideshow;
+    if (await save({ approachSlideshow: on }, "approach-msg")) approach.setAttribute("aria-pressed", on);
+  });
 
   $("#files").addEventListener("change", async e => {
     const files = [...e.target.files];

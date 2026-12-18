@@ -130,6 +130,13 @@ function createFrame({ system, config, saveConfig, hasImages }) {
     }
   }
 
+  // Radar: Mit approachSlideshow weckt Annähern nur die Slideshow; die Wochenansicht kommt erst mit dem Tipp.
+  function approach() {
+    if (!config.approachSlideshow || s.rest === REST.ACTIVE || !operating() || !hasImages()) return activity();
+    if (setRest(REST.SLIDESHOW)) changed();
+    scheduleRest();
+  }
+
   // Touch am Display oder Bewegung am PIR.
   function activity() {
     if (!operating()) return;
@@ -306,7 +313,7 @@ function createFrame({ system, config, saveConfig, hasImages }) {
     if (night === was || !operating()) return;
     // Ohne Präsenz laufen die Fristen schon; neu starten würde das Ausschalten nur verschieben.
     if (night && radar) scheduleRest();
-    else if (radar) activity();
+    else if (radar) approach();
   }
 
   function setNight(next) {
@@ -343,7 +350,7 @@ function createFrame({ system, config, saveConfig, hasImages }) {
   system.events.on("motion", activity); // Mock/Dev-Leiste
   system.events.on("presence", on => {
     radar = on;
-    if (!night) activity();
+    if (!night) approach();
   });
   setInterval(checkNight, MIN).unref?.();
 

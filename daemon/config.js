@@ -30,6 +30,8 @@ const DEFAULTS = {
   night: { from: 22, to: 7 },
   // Radar abgeschaltet: seine Signale zählen gar nicht, nur Touch weckt.
   radarOff: false,
+  // Annähern zeigt erst die Slideshow (falls Bilder da sind); die Wochenansicht kommt mit dem ersten Tipp.
+  approachSlideshow: true,
   // Update-Knopf: von diesem Remote und Branch wird gezogen.
   update: { remote: "origin", branch: "production" }
 };

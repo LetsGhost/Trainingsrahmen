@@ -127,7 +127,8 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       location: config.location,
       display: config.display,
       deadlines: { slideshowAfterMin: config.slideshowAfterMin, offAfterMin: config.offAfterMin },
-      radarOff: config.radarOff
+      radarOff: config.radarOff,
+      approachSlideshow: config.approachSlideshow
     };
   }
 
@@ -197,6 +198,10 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
       if (typeof input.radarOff !== "boolean") throw new FrameError("INVALID", "Radar an/aus ungültig");
       next.radarOff = input.radarOff;
     }
+    if (input.approachSlideshow !== undefined) {
+      if (typeof input.approachSlideshow !== "boolean") throw new FrameError("INVALID", "Slideshow bei Annäherung ungültig");
+      next.approachSlideshow = input.approachSlideshow;
+    }
     // Erst in den Sensor schreiben; antwortet er nicht, bleibt alles beim Alten.
     if (input.sensor) {
       next.sensor = validateSensor({ ...config.sensor, ...input.sensor });
@@ -215,6 +220,7 @@ function createAdmin({ config, saveConfig, frame, sync, slides, backend, updater
     if (next.sensor) config.sensor = next.sensor;
     if (next.night) frame.setNight(next.night);
     if ("radarOff" in next) frame.setRadarOff(next.radarOff);
+    if ("approachSlideshow" in next) config.approachSlideshow = next.approachSlideshow;
     saveConfig(config);
     if (garminChanged) sync.forget("garmin");
     if ("server" in next || "athletept" in next) sync.syncPlan();

@@ -77,6 +77,11 @@ test("Admin: Einmal-Code, Sperre nach 5 Fehlversuchen, Sitzung, Teil-Einstellung
   assert.equal(stored().radarOff, false);
   const radarOff = await post("/api/admin/settings", { radarOff: true }, cookie);
   assert.equal((await radarOff.json()).radarOff, true);
+  // Slideshow bei Annäherung: standardmäßig an.
+  assert.equal(s.approachSlideshow, true);
+  assert.equal((await post("/api/admin/settings", { approachSlideshow: "ja" }, cookie)).status, 400);
+  assert.equal((await post("/api/admin/settings", { approachSlideshow: false }, cookie)).status, 200);
+  assert.equal(stored().approachSlideshow, false);
   assert.deepEqual(stored().night, { from: 1, to: 5 });
   assert.equal((await post("/api/admin/wake", {}, cookie)).status, 200);
   const status = await (await fetch(url("/api/admin/status"), { headers: { Cookie: cookie } })).json();
